@@ -1,0 +1,11 @@
+{
+  "name": "going-up",
+  "version": "0.1.0",
+  "private": true,
+  "description": "In-person party game: put your secret floors in order using only clues.",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  }
+}

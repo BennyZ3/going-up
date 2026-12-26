@@ -1,0 +1,879 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#26327f">
+<title>Going Up</title>
+<!-- Loaded this way so the game still opens straight away, in a plainer font, when there is no internet. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=DM+Sans:wght@500;700&display=swap" media="print" onload="this.media='all'">
+<style>
+  :root {
+    --bg: #26327f; --panel: #1a2462; --deep: #151d50; --line: #4a58ab; --text: #ffffff; --soft: #c9d1f5;
+    --accent: #ffe08a; --ink: #151d50; --coral: #ff6b4a; --brick: #d9502f; --mortar: #a93a22; --lit: #ffe9ad; --steel: #c9d2e6;
+    --bad: #ffa391; --good: #a4f0bd; --wrong: #b3240c;
+    --sign: Bungee, "Arial Black", Impact, sans-serif;
+    font-family: "DM Sans", "Segoe UI", system-ui, sans-serif; font-weight: 500;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-size: 16px; line-height: 1.4; min-height: 100dvh; display: flex; flex-direction: column; touch-action: manipulation; }
+  header, main, footer { width: 100%; max-width: 520px; margin: 0 auto; padding-left: 16px; padding-right: 16px; }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 48px; padding-top: max(6px, env(safe-area-inset-top)); font-size: 15px; font-weight: 700; }
+  header:empty, footer:empty { display: none; }
+  #timer { font-size: 20px; font-variant-numeric: tabular-nums; }
+  #timer.low { color: var(--accent); }
+  .cables { display: flex; align-items: center; gap: 7px; white-space: nowrap; }
+  .cables svg { display: block; }
+  main { flex: 1; display: flex; flex-direction: column; padding-top: 4px; padding-bottom: 20px; }
+  main:has(.lift) { padding-bottom: 0; }
+  main > * { flex: none; min-width: 0; }
+  footer { position: sticky; bottom: 0; z-index: 2; background: var(--deep); padding-top: 12px; padding-bottom: max(12px, env(safe-area-inset-bottom)); box-shadow: 0 0 0 100vmax var(--deep); clip-path: inset(0 -100vmax); }
+  h2, .headline, .board h1 { font-family: var(--sign); font-weight: 400; }
+  h2 { font-size: 24px; line-height: 1.12; margin: 6px 0; text-wrap: balance; }
+  h3 { font-size: 18px; margin: 24px 0 8px; }
+  p { margin: 8px 0; }
+  .soft { color: var(--soft); }
+  .small { font-size: 14px; }
+  .center { text-align: center; text-wrap: balance; }
+  .ends { display: flex; justify-content: space-between; gap: 16px; font-size: 14px; color: var(--soft); text-align: left; }
+  .ends b { color: var(--text); }
+  .ends span:last-child { text-align: right; }
+
+  button, input, select { font: inherit; }
+  button { cursor: pointer; border: 0; border-radius: 12px; min-height: 48px; padding: 10px 16px; background: var(--panel); color: var(--text); }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  button:disabled { opacity: .5; cursor: default; }
+  button:active:not(:disabled) { transform: scale(.97); }
+  .primary { background: var(--coral); color: var(--ink); font-family: var(--sign); font-weight: 400; width: 100%; font-size: 18px; line-height: 1.15; min-height: 54px; border-radius: 27px; }
+  .primary.done { background: var(--line); color: var(--text); }
+  .link { background: none; color: var(--soft); text-decoration: underline; text-underline-offset: 3px; min-height: 44px; padding: 8px 4px; font-size: 15px; }
+  input, select { width: 100%; min-height: 50px; border-radius: 10px; border: 2px solid var(--line); background: var(--panel); color: var(--text); padding: 10px 14px; font-size: 18px; }
+  input::placeholder { color: #a3aede; }
+  label { display: block; margin: 14px 0 6px; font-size: 15px; color: var(--soft); }
+  .code { text-transform: uppercase; letter-spacing: 6px; }
+  .field { display: grid; grid-template-columns: 1fr 150px; align-items: center; gap: 12px; margin: 8px 0; }
+  .field label { margin: 0; color: var(--text); font-size: 16px; }
+  .field select { font-size: 16px; }
+
+  /* The city behind everything. --up goes from 0 at street level to 1 in the last round, and the city sinks away. */
+  #sky { --up: 0; position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+  #sky i { position: absolute; left: 0; right: 0; bottom: 0; }
+  #sky .stars { top: 0; opacity: calc(.45 + var(--up) * .55);
+    background: radial-gradient(circle, #aab6f5 1.1px, transparent 1.7px) 24px 38px / 173px 211px, radial-gradient(circle, #7f8cdb 1px, transparent 1.6px) 97px 120px / 131px 157px, radial-gradient(circle, #ffe9ad 1.4px, transparent 2px) 140px 74px / 307px 353px; }
+  #sky .far { height: 400px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='760' height='400'%3E%3Cpath d='M0 400V152h34V400zM34 400V136h74V400zM70 136v-18h3v18zM108 400V228h44V400zM152 400V197h56V400zM179 197v-18h3v18zM208 400V87h54V400zM234 87v-18h3v18zM262 400V232h42V400zM304 400V248h34V400zM338 400V157h55V400zM364 157v-18h3v18zM399 400V113h55V400zM460 400V45h38V400zM498 400V228h52V400zM523 228v-18h3v18zM550 400V222h49V400zM599 400V85h61V400zM660 400V97h43V400zM680 97v-18h3v18zM703 400V104h57V400z' fill='%23222d74'/%3E%3Cpath d='M8 164h6v7h-6zM8 215h6v7h-6zM21 215h6v7h-6zM21 232h6v7h-6zM8 283h6v7h-6zM21 283h6v7h-6zM8 334h6v7h-6zM21 351h6v7h-6zM8 368h6v7h-6zM21 385h6v7h-6zM94 148h6v7h-6zM81 165h6v7h-6zM94 165h6v7h-6zM55 199h6v7h-6zM81 199h6v7h-6zM81 216h6v7h-6zM55 267h6v7h-6zM68 267h6v7h-6zM81 267h6v7h-6zM42 284h6v7h-6zM42 301h6v7h-6zM68 301h6v7h-6zM55 318h6v7h-6zM68 352h6v7h-6zM55 369h6v7h-6zM68 369h6v7h-6zM42 386h6v7h-6zM129 240h6v7h-6zM116 291h6v7h-6zM129 291h6v7h-6zM116 308h6v7h-6zM116 325h6v7h-6zM129 376h6v7h-6zM160 243h6v7h-6zM186 260h6v7h-6zM186 277h6v7h-6zM186 294h6v7h-6zM160 328h6v7h-6zM173 345h6v7h-6zM186 345h6v7h-6zM160 362h6v7h-6zM242 99h6v7h-6zM216 133h6v7h-6zM229 150h6v7h-6zM242 150h6v7h-6zM242 184h6v7h-6zM229 218h6v7h-6zM242 235h6v7h-6zM242 269h6v7h-6zM242 286h6v7h-6zM229 320h6v7h-6zM216 354h6v7h-6zM229 354h6v7h-6zM229 371h6v7h-6zM283 329h6v7h-6zM283 346h6v7h-6zM312 260h6v7h-6zM325 294h6v7h-6zM312 311h6v7h-6zM312 328h6v7h-6zM325 328h6v7h-6zM372 169h6v7h-6zM346 203h6v7h-6zM359 203h6v7h-6zM372 203h6v7h-6zM346 220h6v7h-6zM346 237h6v7h-6zM372 254h6v7h-6zM359 288h6v7h-6zM359 322h6v7h-6zM346 373h6v7h-6zM433 142h6v7h-6zM407 159h6v7h-6zM407 210h6v7h-6zM407 227h6v7h-6zM420 227h6v7h-6zM433 227h6v7h-6zM420 244h6v7h-6zM407 278h6v7h-6zM407 295h6v7h-6zM407 312h6v7h-6zM433 312h6v7h-6zM433 363h6v7h-6zM407 380h6v7h-6zM420 380h6v7h-6zM433 380h6v7h-6zM481 57h6v7h-6zM481 74h6v7h-6zM481 91h6v7h-6zM481 142h6v7h-6zM468 176h6v7h-6zM481 176h6v7h-6zM481 193h6v7h-6zM481 244h6v7h-6zM481 261h6v7h-6zM468 312h6v7h-6zM468 329h6v7h-6zM468 346h6v7h-6zM481 363h6v7h-6zM481 380h6v7h-6zM519 274h6v7h-6zM506 291h6v7h-6zM519 291h6v7h-6zM532 308h6v7h-6zM506 325h6v7h-6zM532 359h6v7h-6zM532 376h6v7h-6zM571 251h6v7h-6zM558 285h6v7h-6zM558 302h6v7h-6zM571 370h6v7h-6zM558 387h6v7h-6zM571 387h6v7h-6zM584 387h6v7h-6zM620 97h6v7h-6zM633 97h6v7h-6zM620 131h6v7h-6zM633 148h6v7h-6zM620 182h6v7h-6zM633 182h6v7h-6zM607 199h6v7h-6zM646 199h6v7h-6zM620 216h6v7h-6zM607 233h6v7h-6zM620 250h6v7h-6zM633 250h6v7h-6zM620 301h6v7h-6zM607 318h6v7h-6zM620 318h6v7h-6zM646 318h6v7h-6zM607 369h6v7h-6zM620 369h6v7h-6zM633 369h6v7h-6zM668 109h6v7h-6zM668 143h6v7h-6zM681 177h6v7h-6zM668 194h6v7h-6zM681 194h6v7h-6zM668 279h6v7h-6zM668 296h6v7h-6zM668 330h6v7h-6zM668 364h6v7h-6zM724 116h6v7h-6zM711 133h6v7h-6zM724 133h6v7h-6zM711 201h6v7h-6zM737 201h6v7h-6zM711 252h6v7h-6zM724 252h6v7h-6zM724 269h6v7h-6zM737 303h6v7h-6zM724 320h6v7h-6zM737 388h6v7h-6z' fill='%23ffe08a' opacity='.13'/%3E%3C/svg%3E") center bottom repeat-x; transform: translateY(calc(var(--up) * 45%)); }
+  #sky .near { height: 270px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='620' height='270'%3E%3Cpath d='M0 270V179h34V270zM16 179v-18h3v18zM34 270V67h39V270zM79 270V89h35V270zM114 270V194h78V270zM192 270V129h78V270zM276 270V43h55V270zM331 270V167h38V270zM349 167v-18h3v18zM369 270V103h42V270zM411 270V97h51V270zM462 270V148h49V270zM511 270V101h52V270zM563 270V176h57V270zM590 176v-18h3v18z' fill='%231c2667'/%3E%3Cpath d='M21 191h6v7h-6zM8 225h6v7h-6zM42 96h6v7h-6zM55 96h6v7h-6zM55 130h6v7h-6zM55 147h6v7h-6zM55 164h6v7h-6zM55 181h6v7h-6zM55 198h6v7h-6zM42 232h6v7h-6zM42 249h6v7h-6zM87 101h6v7h-6zM100 101h6v7h-6zM87 135h6v7h-6zM100 152h6v7h-6zM87 186h6v7h-6zM87 220h6v7h-6zM100 220h6v7h-6zM122 257h6v7h-6zM135 257h6v7h-6zM213 141h6v7h-6zM252 141h6v7h-6zM200 175h6v7h-6zM213 175h6v7h-6zM252 175h6v7h-6zM226 192h6v7h-6zM239 209h6v7h-6zM226 226h6v7h-6zM239 226h6v7h-6zM252 226h6v7h-6zM200 243h6v7h-6zM213 243h6v7h-6zM239 243h6v7h-6zM284 55h6v7h-6zM297 55h6v7h-6zM310 89h6v7h-6zM284 106h6v7h-6zM284 174h6v7h-6zM284 208h6v7h-6zM284 225h6v7h-6zM297 242h6v7h-6zM339 196h6v7h-6zM339 230h6v7h-6zM352 247h6v7h-6zM390 115h6v7h-6zM377 132h6v7h-6zM390 132h6v7h-6zM390 149h6v7h-6zM390 166h6v7h-6zM390 183h6v7h-6zM390 217h6v7h-6zM377 234h6v7h-6zM390 234h6v7h-6zM432 126h6v7h-6zM419 143h6v7h-6zM419 160h6v7h-6zM445 160h6v7h-6zM445 177h6v7h-6zM445 245h6v7h-6zM470 177h6v7h-6zM483 177h6v7h-6zM496 177h6v7h-6zM483 211h6v7h-6zM496 211h6v7h-6zM483 228h6v7h-6zM470 245h6v7h-6zM519 113h6v7h-6zM532 113h6v7h-6zM519 147h6v7h-6zM532 164h6v7h-6zM519 181h6v7h-6zM545 232h6v7h-6zM545 249h6v7h-6zM571 222h6v7h-6zM571 256h6v7h-6z' fill='%23ffe08a' opacity='.3'/%3E%3C/svg%3E") center bottom repeat-x; transform: translateY(calc(var(--up) * 80%)); }
+  #sky svg { position: absolute; left: 50%; top: 0; width: 1400px; height: 700px; margin-left: -700px; opacity: calc(var(--up) * 1.4 - .4); transform: translateY(calc((1 - var(--up)) * -160px)); }
+  #sky .moon { left: auto; right: max(24px, calc(50vw - 420px)); top: 84px; bottom: auto; width: 74px; height: 74px; border-radius: 50%; background: radial-gradient(circle at 34% 36%, #f3d68c 9px, transparent 10px), radial-gradient(circle at 64% 66%, #f3d68c 6px, transparent 7px), var(--lit); display: none; }
+  @media (min-width: 860px) { #sky:not(.ground) .moon { display: block; } } /* only where it can't sit behind any words */
+  @media (max-width: 859px) { #sky .far, #sky .near { opacity: .55; } #sky .stars { opacity: calc(.25 + var(--up) * .25); } }
+
+  .burst { position: absolute; }
+  .burst b { position: absolute; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+
+  /* The doors that open on each round. See effects.js. */
+  #doors { position: fixed; inset: 0; z-index: 4; display: none; overflow: hidden; pointer-events: none; }
+  #doors.on { display: block; }
+  #doors i { position: absolute; top: 0; bottom: 0; width: 50%; background: linear-gradient(90deg, transparent calc(100% - 14px), #b3bed8 0) , var(--steel); border-right: 2px solid var(--deep); }
+  #doors i::after { content: ''; position: absolute; inset: 40px 44px 40px 30px; border-radius: 10px; background: #bec9e1; box-shadow: inset 4px 4px 0 #a9b5d1, inset -4px -4px 0 #dbe2f0; }
+  #doors i + i { right: 0; background: linear-gradient(270deg, transparent calc(100% - 14px), #dbe2f0 0), var(--steel); border: 0; border-left: 2px solid var(--deep); }
+  #doors i + i::after { inset: 40px 30px 40px 44px; }
+  .notice { position: absolute; left: 50%; top: 50%; translate: -50% -50%; display: grid; justify-items: center; gap: 8px; width: max-content; max-width: calc(100vw - 40px); padding: 18px 26px 20px; background: var(--deep); border: 5px solid var(--accent); border-radius: 14px; text-align: center; }
+  .notice b { font-family: var(--sign); font-weight: 400; font-size: 38px; line-height: 1.1; color: var(--accent); }
+  .notice span { background: var(--accent); color: var(--ink); border-radius: 6px; padding: 4px 12px; font-weight: 700; font-size: 17px; }
+
+  .headleft { display: flex; align-items: center; gap: 2px; }
+  .mute { background: none; width: 40px; min-height: 44px; padding: 0; display: grid; place-items: center; }
+  .mute[aria-pressed="false"] svg { opacity: .65; }
+  .round { white-space: nowrap; }
+  @media (max-width: 359px) { .round .word { display: none; } }
+
+  /* The title card at the top of the lobby. */
+  .howto { display: grid; gap: 12px; background: var(--panel); border-radius: 14px; padding: 16px 14px; margin: -14px 0 18px; position: relative; }
+  .howto li { display: grid; grid-template-columns: 38px 1fr; gap: 12px; align-items: center; font-size: 15px; line-height: 1.35; }
+  .howto .lamp { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; border: 3px solid var(--accent); color: var(--accent); font-family: var(--sign); font-weight: 400; font-size: 16px; }
+  .howto b { display: block; font-size: 16px; }
+
+  /* The name in lights, over a row of rooftops. */
+  .skyline { position: relative; padding: 26px 0 0; margin-bottom: 14px; }
+  .skyline svg { position: absolute; left: -16px; right: -16px; bottom: 0; width: calc(100% + 32px); height: 128px; }
+  .board { position: relative; width: max-content; margin: 0 auto; padding-bottom: 34px; background: linear-gradient(90deg, transparent 18%, #8793b8 18% 20%, transparent 20% 80%, #8793b8 80% 82%, transparent 82%) bottom / 100% 34px no-repeat; }
+  .board h1 { margin: 0; font-size: 42px; line-height: 1; padding: 13px 22px 14px; background: var(--deep); color: var(--accent); border: 5px solid var(--accent); border-radius: 12px; }
+  .board.little { padding-bottom: 20px; background-size: 100% 20px; }
+  .board.little { margin-top: 22px; }
+  .board.little h1 { font-size: 22px; padding: 8px 14px 9px; border-width: 4px; border-radius: 9px; }
+
+  .qr { display: flex; gap: 16px; align-items: center; margin: 8px 0 4px; }
+  .qr img { width: 148px; height: 148px; border-radius: 10px; background: #fff; flex: none; }
+  .bigcode { font-family: var(--sign); font-weight: 400; font-size: 34px; letter-spacing: 3px; line-height: 1.15; }
+  .break { overflow-wrap: anywhere; }
+  .invite { display: flex; gap: 16px; flex-wrap: wrap; }
+
+  ul, ol { list-style: none; margin: 0; padding: 0; }
+  .people li { display: flex; align-items: center; justify-content: space-between; min-height: 44px; border-bottom: 1px solid var(--line); }
+
+  /* Twists, as a yellow notice on the wall. */
+  .rules { background: var(--accent); color: var(--ink); border-radius: 10px; padding: 10px 14px; font-size: 15px; line-height: 1.35; }
+  .rules li + li { border-top: 1px solid #b99b3c; margin-top: 8px; padding-top: 8px; }
+  .rules b { display: block; font-size: 16px; }
+  .twists { color: var(--accent); font-weight: 700; margin: 4px 0; }
+
+  /* Writing a clue, inside the elevator. */
+  .dial { display: block; width: 100%; max-width: 350px; margin: 4px auto 0; }
+  .busy .dial { max-width: 260px; }
+  .dial .needle { transform-origin: 175px 176px; transform-box: view-box; }
+  .dial text { font-family: var(--sign); fill: #fff; font-size: 88px; text-anchor: middle; }
+  .lift { flex: 1 0 auto; display: grid; margin-top: 14px; padding: 12px 12px 0; background: var(--panel); border-radius: 14px 14px 0 0; }
+  .doors { display: flex; flex-direction: column; gap: 12px; padding: 14px; background: linear-gradient(90deg, var(--steel) calc(50% - 12px), #b3bed8 calc(50% - 12px) calc(50% - 2px), var(--panel) calc(50% - 2px) calc(50% + 2px), #dbe2f0 calc(50% + 2px) calc(50% + 12px), var(--steel) calc(50% + 12px)); }
+  /* Pressed-steel panels fill whatever is left of the doors, unless that's only a sliver. */
+  .panels { flex: 1 1 0; min-height: 0; container-type: size; }
+  .panels div { height: 100%; display: grid; grid-template: 1fr 26px / 1fr 1fr; gap: 12px 40px; }
+  .panels i { border-radius: 8px; background: #bec9e1; box-shadow: inset 3px 3px 0 #a9b5d1, inset -3px -3px 0 #dbe2f0; }
+  .panels i:nth-child(n + 3) { background: repeating-linear-gradient(90deg, #a9b5d1 0 3px, #bec9e1 3px 9px); box-shadow: none; border-radius: 4px; }
+  @container (max-height: 110px) { .panels div { display: none; } }
+  .plate { background: #fff; color: var(--ink); border-radius: 10px; padding: 12px 14px 14px; }
+  .plate label { color: var(--ink); }
+  .plate input { background: #fff; color: var(--ink); border-color: var(--bg); }
+  .plate :focus-visible { outline-color: var(--coral); }
+  .plate .primary { margin-top: 10px; }
+  .plate label, .plate h3 { font-size: 19px; line-height: 1.25; font-weight: 700; margin: 0; text-wrap: balance; }
+  .plate p { margin: 4px 0 10px; font-size: 15px; }
+  .plate .aside { margin: 8px 0 0; font-size: 14px; text-align: center; }
+  .floors { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0 2px; }
+  .floors button { display: flex; align-items: center; gap: 10px; padding: 5px 10px 5px 6px; min-height: 58px; border-radius: 29px; text-align: left; line-height: 1.2; font-weight: 700; }
+  .floors .lamp { flex: none; display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; border: 3px solid var(--line); font-family: var(--sign); font-weight: 400; font-size: 18px; }
+  .floors small { display: block; font-size: 14px; font-weight: 500; color: var(--soft); }
+  .floors [aria-pressed="true"] { background: var(--accent); color: var(--ink); }
+  .floors [aria-pressed="true"] .lamp { background: #fff; border-color: var(--ink); }
+  .floors [aria-pressed="true"] small { color: var(--ink); }
+  .sent { display: flex; align-items: center; gap: 12px; min-height: 56px; }
+  .sent + .sent { border-top: 1px solid #c9d2e6; }
+  .sent .n { flex: none; min-width: 48px; font-family: var(--sign); font-weight: 400; font-size: 24px; }
+  .sent .said { flex: 1; min-width: 0; font-size: 18px; font-weight: 700; line-height: 1.25; overflow-wrap: anywhere; }
+  .sent small { display: block; font-size: 13px; font-weight: 500; }
+  .sent .link { color: var(--bg); }
+
+  /* The tower. The lowest floor is at the bottom, so the page order is highest first. */
+  .tower { margin: 12px -4px 0; }
+  .roofsign { position: relative; width: max-content; max-width: calc(100% - 32px); margin: 0 auto; padding-bottom: 14px; background: linear-gradient(90deg, transparent 15%, #8793b8 15% 17%, transparent 17% 83%, #8793b8 83% 85%, transparent 85%) bottom / 100% 14px no-repeat; }
+  .roofsign span { display: block; background: var(--deep); color: var(--accent); border: 3px solid var(--accent); border-radius: 8px; padding: 5px 14px 6px; text-align: center; font-weight: 700; font-size: 15px; line-height: 1.25; }
+  .building { position: relative; background: var(--brick); border-top: 12px solid #f0714f; }
+  .floor { display: flex; align-items: stretch; gap: 5px; padding: 6px 8px; border-bottom: 5px solid var(--mortar); }
+  .shafted .floor { padding-left: 66px; }
+  .window { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; text-align: left; min-height: 54px; padding: 4px 10px; border-radius: 5px; background: var(--lit); color: var(--ink); border: 0; }
+  .window .body { min-width: 0; flex: 1; }
+  .window .clue { display: block; font-weight: 700; font-size: 17px; line-height: 1.2; overflow-wrap: anywhere; }
+  .window .who { display: block; font-size: 13px; line-height: 1.3; }
+  .window .soft { color: #474d7c; }
+  .window .n { flex: none; font-family: var(--sign); font-weight: 400; font-size: 27px; line-height: 1; }
+  .window.dark { background: var(--bg); color: #fff; }
+  .window.dark .soft { color: var(--soft); }
+  .window.up { box-shadow: 0 0 0 3px var(--accent); }
+  .window.mine { box-shadow: inset 0 0 0 3px var(--bg); }
+  .window.mine.dark { box-shadow: inset 0 0 0 3px var(--accent); }
+  .window.picked { background: #fff; box-shadow: 0 0 0 4px var(--deep); }
+  .window.wrong { background: #fff; }
+  .window.wrong .n, .window .miss { color: var(--wrong); font-weight: 700; }
+  .window.wrong .n { font-weight: 400; }
+  .window .near { font-weight: 700; }
+  button.window:disabled { opacity: 1; }
+  .nudge { flex: none; width: 44px; padding: 0; font-size: 18px; background: var(--deep); border-radius: 5px; }
+  .tall .floor { padding-top: 1px; padding-bottom: 1px; border-bottom-width: 3px; }
+  .tall .window { min-height: 44px; padding-top: 2px; padding-bottom: 2px; }
+  .tall .window .clue { font-size: 16px; line-height: 1.15; }
+  .tall .window .n { font-size: 24px; }
+  .street { background: var(--deep); padding: 8px 14px; text-align: center; font-size: 15px; font-weight: 700; }
+  .shaft { position: absolute; left: 8px; top: 0; bottom: 0; width: 50px; background: var(--deep); overflow: hidden; }
+  .rope { position: absolute; top: 0; width: 4px; background: repeating-linear-gradient(var(--accent) 0 4px, #a8873a 4px 6px); }
+  .rope.a { left: 15px; } .rope.b { right: 15px; }
+  .cab { position: absolute; left: 5px; width: 40px; height: 40px; border: 4px solid var(--steel); border-top: 7px solid #8793b8; background: linear-gradient(90deg, var(--lit) 46%, #8793b8 46% 54%, var(--lit) 54%); }
+  .snapped .cab { transform: rotate(9deg); }
+  .snapped .rope.a { background: repeating-linear-gradient(var(--bad) 0 4px, #a8483a 4px 6px); }
+  .waiting { display: grid; gap: 5px; margin-top: 10px; }
+  .waiting .window { min-height: 54px; background: var(--panel); }
+  .waiting.tall { gap: 4px; }
+
+  .awards li { padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .awards b { display: block; color: var(--accent); }
+  .bars li { display: grid; grid-template-columns: 30px 84px 1fr 42px; gap: 10px; align-items: center; margin: 12px 0; font-size: 15px; }
+  .bars .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bars .track { height: 10px; background: var(--panel); border-radius: 5px; overflow: hidden; }
+  .bars .fill { display: block; height: 100%; background: var(--soft); }
+  .bars .mebar .fill { background: var(--coral); }
+  .bars .pct { text-align: right; font-variant-numeric: tabular-nums; }
+  /* The party on the roof when you win, with the group's numbers lit up in the top floor's windows. */
+  .rooftop { margin: 18px -4px 0; }
+  .lights { display: block; width: 100%; height: 34px; overflow: visible; }
+  .party { display: flex; justify-content: center; align-items: flex-end; gap: 3%; padding: 12px 10px 0; }
+  .party li { flex: 0 1 58px; min-width: 0; }
+  .party .face { width: 100%; height: auto; aspect-ratio: 1; border-radius: 22%; }
+  .party .face-circle { border-radius: 50%; } .party .face-arch { border-radius: 45% 45% 18% 18%; }
+  .suite { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; background: var(--brick); border-top: 12px solid #f0714f; border-bottom: 5px solid var(--mortar); padding: 12px 10px; }
+  .suite li { background: var(--lit); color: var(--ink); border-radius: 5px; padding: 10px 4px 9px; text-align: center; font-size: 13px; line-height: 1.2; }
+  .suite b { display: block; font-family: var(--sign); font-weight: 400; font-size: 25px; line-height: 1.15; white-space: nowrap; }
+
+  .medals { display: grid; gap: 8px; }
+  .medals li { display: grid; grid-template-columns: 44px 1fr; gap: 12px; align-items: center; background: var(--panel); border-radius: 12px; padding: 10px 12px; font-size: 15px; line-height: 1.3; overflow-wrap: anywhere; }
+  .medals li.me { box-shadow: inset 0 0 0 2px var(--accent); }
+  .medals b { display: block; color: var(--accent); font-size: 16px; }
+  .medals small { display: block; font-size: 14px; color: var(--soft); }
+  .plaque { display: flex; gap: 12px; align-items: center; margin-top: 12px; padding: 10px 14px; border: 3px solid var(--accent); border-radius: 12px; background: var(--deep); font-size: 15px; line-height: 1.3; }
+  .plaque b { display: block; font-family: var(--sign); font-weight: 400; font-size: 20px; color: var(--accent); }
+  .plaque svg { flex: none; }
+
+  .ballot { display: grid; gap: 6px; }
+  .ballot .round-row { width: 100%; min-height: 48px; display: grid; grid-template-columns: 34px 1fr 16px; gap: 12px; align-items: center; text-align: left; background: var(--panel); border-radius: 10px; padding: 6px 14px 6px 8px; font-size: 15px; line-height: 1.25; }
+  .ballot .lamp { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; border: 3px solid var(--line); font-family: var(--sign); font-weight: 400; font-size: 13px; }
+  .ballot [aria-expanded="true"] .chevron { transform: rotate(180deg); }
+  .ballot .choices { display: grid; gap: 5px; padding: 6px 0 8px; }
+  .ballot .window { width: 100%; min-height: 48px; }
+  .ballot .window .n { font-size: 20px; }
+  .ballot .window:disabled { opacity: .72; }
+  .ballot .window[aria-pressed="true"] { background: #fff; box-shadow: 0 0 0 4px var(--coral); }
+  .champion { display: grid; justify-items: center; gap: 4px; margin: 10px -4px 0; padding: 18px 16px 16px; background: var(--lit); color: var(--ink); border: 5px solid var(--accent); border-radius: 14px; text-align: center; overflow-wrap: anywhere; }
+  .champion .face { width: 64px; height: 64px; border-radius: 14px; margin: 10px 0 6px; }
+  .champion .face-circle { border-radius: 50%; } .champion .face-arch { border-radius: 45% 45% 12px 12px; }
+  .champion strong { font-size: 24px; line-height: 1.15; text-wrap: balance; }
+  .champion small { font-size: 14px; line-height: 1.35; color: #474d7c; }
+
+  .closecall { background: var(--brick); border-top: 12px solid #f0714f; margin: 0 -4px; }
+  .climb li { display: grid; grid-template-columns: 34px 1fr auto; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 15px; line-height: 1.3; }
+  .climb .lamp { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; border: 3px solid var(--line); font-family: var(--sign); font-size: 14px; }
+  .climb .perfect .lamp { background: var(--accent); border-color: var(--accent); color: var(--ink); }
+  .climb small { display: block; font-size: 14px; color: var(--soft); }
+  .climb .outcome { text-align: right; font-weight: 700; }
+
+  .headline { font-size: 32px; line-height: 1.08; margin: 12px 0 6px; text-wrap: balance; }
+  .bad { color: var(--bad); } .good { color: var(--good); }
+
+  .face { display: inline-flex; position: relative; flex: none; width: 30px; height: 30px; color: #21332f; background: #ffda5b; border-radius: 7px; }
+  .face svg { width: 100%; height: 100%; overflow: visible; }
+  .face-large { width: 44px; height: 44px; border-radius: 10px; }
+  .face-circle { border-radius: 50%; } .face-arch { border-radius: 45% 45% 8px 8px; }
+  .face-gold { background: #ffc531; } .face-lilac { background: #baa0ff; } .face-coral { background: #ff987b; } .face-mint { background: #83edc7; }
+  .face-blue { background: #8dd2fb; } .face-pink { background: #ffa6cd; }
+  .face[data-mood="asleep"] { filter: saturate(.45) brightness(.8); }
+  .face-mystery { background: var(--line); color: #fff; align-items: center; justify-content: center; font-weight: 700; }
+  .crowd { display: flex; flex-wrap: wrap; gap: 8px 4px; margin: 8px 0 10px; }
+
+  .you { display: flex; align-items: center; gap: 16px; margin-top: 18px; }
+  .you .face { width: 76px; height: 76px; border-radius: 16px; margin-top: 12px; }
+  .you .face-circle { border-radius: 50%; } .you .face-arch { border-radius: 45% 45% 14px 14px; }
+  .you > div { flex: 1; min-width: 0; }
+  .you label { margin-top: 0; }
+  .look-heading { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; color: var(--soft); font-size: 15px; }
+  .picker { display: grid; grid-template-columns: repeat(7, 1fr); gap: 2px; margin-bottom: 4px; }
+  .picker button { background: none; min-height: 46px; padding: 0; display: grid; place-items: center; border: 2px solid transparent; border-radius: 10px; }
+  .picker button[aria-pressed="true"] { border-color: var(--accent); background: var(--panel); }
+  .dot { width: 28px; height: 28px; border-radius: 50%; }
+  .secondary { width: 100%; margin-top: 10px; border-radius: 27px; font-weight: 700; }
+  .codeform { display: grid; grid-template-columns: 1fr 104px; gap: 8px; }
+  .codeform .primary { font-size: 16px; min-height: 50px; }
+  .player { display: flex; align-items: center; gap: 12px; min-height: 66px; border-bottom: 1px solid var(--line); }
+  .player > div { flex: 1; min-width: 0; line-height: 1.25; }
+  .player small { display: block; color: var(--soft); font-size: 14px; }
+  .player small.good { color: var(--good); }
+  .stepper { display: flex; align-items: center; justify-content: space-between; }
+  .stepper button { width: 48px; padding: 0; font-size: 22px; }
+  .players-btn { background: none; min-height: 44px; padding: 4px 0; text-decoration: underline; text-underline-offset: 3px; font-size: 15px; }
+  dialog { width: min(420px, calc(100vw - 32px)); max-height: 85dvh; overflow: auto; border: 2px solid var(--line); border-radius: 16px; background: var(--bg); color: var(--text); padding: 16px; }
+  dialog::backdrop { background: #0a0f30cc; }
+  #status { font-size: 15px; margin: 0 0 8px; }
+  .statusrow { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: -6px 0 4px; min-height: 44px; }
+  .statusrow #status { margin: 0; } .statusrow .link { flex: none; }
+  #toast { position: fixed; left: 50%; top: max(12px, env(safe-area-inset-top)); transform: translateX(-50%); background: #fff; color: var(--ink); border-radius: 10px; padding: 10px 16px; max-width: calc(100vw - 32px); width: max-content; visibility: hidden; z-index: 5; }
+  #toast.on { visibility: visible; }
+  @media (prefers-reduced-motion: no-preference) {
+    #sky i, #sky svg { transition: transform 1.6s cubic-bezier(.3, 0, .2, 1), opacity 1.6s; }
+    button { transition: transform .1s; }
+    .now .face[data-mood="delighted"] svg { animation: hop .5s .6s ease-out; }
+    .now.snapped .cab { animation: jolt .5s .55s ease-out backwards; }
+    .party .face { animation: dance 1.1s calc(var(--i) * -.37s) ease-in-out infinite; }
+    .lights circle:nth-of-type(odd) { animation: twinkle 1.6s infinite; } .lights circle:nth-of-type(even) { animation: twinkle 1.6s -.8s infinite; }
+    @keyframes dance { 0%, 100% { transform: rotate(-4deg); } 25% { transform: translateY(-16%); } 50% { transform: rotate(4deg); } 75% { transform: translateY(-16%); } }
+    @keyframes twinkle { 50% { opacity: .35; } }
+    @keyframes hop { 40% { transform: translateY(-18%); } }
+    @keyframes jolt { 0% { transform: none; } 30% { transform: translateY(10px) rotate(16deg); } 60% { transform: translateY(4px) rotate(3deg); } }
+  }
+</style>
+</head>
+<body>
+<div id="sky" aria-hidden="true"><i class="stars"></i><i class="far"></i><i class="near"></i>
+<svg viewBox="0 0 1400 700" fill="#303d92"><path d="M470 250a24 24 0 0 1 24-24 38 38 0 0 1 72-9 29 29 0 0 1 43 18 21 21 0 0 1 3 41H494a24 24 0 0 1-24-26zM760 440a22 22 0 0 1 22-22 34 34 0 0 1 64-9 27 27 0 0 1 41 17 19 19 0 0 1 2 37H782a22 22 0 0 1-22-23zM500 610a20 20 0 0 1 20-20 32 32 0 0 1 60-7 25 25 0 0 1 36 15 17 17 0 0 1 2 34h-98a20 20 0 0 1-20-22zM130 380a30 30 0 0 1 30-30 46 46 0 0 1 88-11 35 35 0 0 1 52 22 25 25 0 0 1 3 50H160a30 30 0 0 1-30-31zM1080 220a30 30 0 0 1 30-30 46 46 0 0 1 88-11 35 35 0 0 1 52 22 25 25 0 0 1 3 50h-143a30 30 0 0 1-30-31z"/></svg><i class="moon"></i></div>
+<header id="head"></header>
+<main id="main"></main>
+<footer id="foot"></footer>
+<div id="toast" role="status" aria-live="polite"></div>
+<dialog id="players" aria-labelledby="players-title"></dialog>
+<div id="doors" aria-hidden="true"></div>
+<script src="/avatar.js"></script>
+<script src="/sound.js"></script>
+<script src="/effects.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Which seat this phone holds in each room. The tab's own copy survives a refresh and lets several tabs play as
+// different people. The device copy survives a closed tab, so a phone can offer to take its seat back.
+const seats = {
+  tab(code) { try { return sessionStorage.getItem('going-up:' + code); } catch { return null; } },
+  device(code) { try { const v = JSON.parse(localStorage.getItem('going-up:' + code)); return v?.token ? v : null; } catch { return null; } },
+  remember(code, seat) { try { sessionStorage.setItem('going-up:' + code, seat.token); localStorage.setItem('going-up:' + code, JSON.stringify(seat)); } catch {} },
+  forget(code, token) { try { sessionStorage.removeItem('going-up:' + code); if (this.device(code)?.token === token) localStorage.removeItem('going-up:' + code); } catch {} },
+};
+const urlCode = (new URLSearchParams(location.search).get('room') ?? '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+const setUrl = code => history.replaceState(null, '', code ? '/?room=' + code : '/');
+
+let session = seats.tab(urlCode) ? { code: urlCode, token: seats.tab(urlCode) } : null;
+let S = null, stream = null, endsAt = null, link = null;
+const ui = { name: '', code: '', invite: session ? '' : urlCode, joining: false, look: Avatar.randomLook(), drafts: {}, pred: null, predKey: '', sel: null, peek: false, stage: '' };
+
+// ---------- sound ----------
+// Everyone is in one room, so only the host's phone makes sound unless someone chooses otherwise on their own.
+const audio = (() => { try { return JSON.parse(localStorage.getItem('going-up-sound')) ?? {}; } catch { return {}; } })();
+const soundOn = () => audio.sound ?? !!S?.you.host;
+const musicOn = () => audio.music ?? !!S?.you.host;
+const musicTime = () => !!session && ['clue', 'predict'].includes(S?.phase);
+const tune = () => Sound.set(soundOn(), musicOn(), musicTime());
+function setSound(change) {
+  Object.assign(audio, change);
+  try { localStorage.setItem('going-up-sound', JSON.stringify(audio)); } catch {}
+  tune(); Sound.unlock(); render();
+  if (change.sound) setTimeout(() => Sound.play('ding'), 120);
+  if (change.music && S?.phase !== 'lobby' && !musicTime()) toast('Music on. It plays while everyone writes clues.');
+}
+for (const type of ['pointerup', 'click', 'keydown']) addEventListener(type, () => Sound.unlock(), true);
+document.addEventListener('visibilitychange', () => Sound.sleep(document.hidden));
+const ICONS = {
+  music: '<path d="M8 17V5l12-2.5V14.5"/><circle cx="5.5" cy="17" r="2.5" fill="currentColor"/><circle cx="17.5" cy="14.5" r="2.5" fill="currentColor"/>',
+  sound: '<path d="M2 8v6h4l6 5V3L6 8z" fill="currentColor"/><path d="M16 7.5a5 5 0 0 1 0 7M19 4a10 10 0 0 1 0 14"/>',
+};
+const muteBtn = (kind, on) => `<button class="mute" data-act="mute" data-value="${kind}" aria-pressed="${on}" aria-label="${kind === 'music' ? 'Music' : 'Sound effects'} on this phone"><svg aria-hidden="true" width="24" height="22" viewBox="0 0 24 22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${ICONS[kind]}${on ? '' : '<path d="M3 2l18 18" stroke="var(--bg)" stroke-width="6.5"/><path d="M3 2l18 18"/>'}</svg></button>`;
+
+// ---------- talking to the server ----------
+async function post(path, body) {
+  const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || 'Something went wrong.');
+  return j;
+}
+async function act(type, extra = {}) {
+  try { await post('/api/act', { token: session.token, type, ...extra }); return true; }
+  catch (e) { toast(e instanceof TypeError ? 'Can’t reach the game. Check your Wi-Fi.' : e.message); return false; }
+}
+function leave(msg) {
+  stream?.close(); stream = null;
+  if (session) seats.forget(session.code, session.token);
+  session = null; S = null; endsAt = null; ui.invite = ''; ui.stage = '';
+  if ($('players').open) $('players').close();
+  setUrl(''); render(); if (msg) toast(msg);
+}
+function connect() {
+  stream?.close();
+  const es = stream = new EventSource('/api/stream?token=' + encodeURIComponent(session.token));
+  es.onmessage = e => {
+    if (es !== stream) return;
+    const next = JSON.parse(e.data);
+    if (next.gone) return leave('You’re no longer in that room.');
+    S = next;
+    endsAt = S.remaining === null ? null : Date.now() + S.remaining;
+    render();
+  };
+  // A closed stream can just mean a page reload or a Wi-Fi blip, so only leave if the server says the seat is gone.
+  es.onerror = () => { if (es === stream && es.readyState === EventSource.CLOSED) setTimeout(() => es === stream && recheck(), 1000); };
+}
+async function recheck() {
+  let r;
+  try { r = await fetch('/api/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: session.token }) }); } catch {}
+  if (!session) return;
+  if (r?.status === 404) return leave('That game has ended.');
+  if (r?.ok) connect(); else setTimeout(recheck, 2000);
+}
+// Phones drop the connection when they lock, so reconnect as soon as they wake.
+document.addEventListener('visibilitychange', () => { if (!document.hidden && session && stream?.readyState !== EventSource.OPEN) connect(); });
+
+let toastTimer;
+function toast(msg) { $('toast').textContent = msg; $('toast').classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('on'), 3200); }
+
+// ---------- small pieces ----------
+const signed = n => String(n).replace('-', '−');
+const pct = x => Math.round(x * 100) + '%';
+const list = names => names.length < 2 ? names.join('') : names.slice(0, -1).join(', ') + ' and ' + names.at(-1);
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const themeTag = c => S.themes.length > 1 ? S.themes[c.theme].title : '';
+const scale = () => S.range.min < 0 ? [-50, 50] : [1, 100];
+const lowest = t => `<b>${signed(scale()[0])}</b> ${esc(t.low)}`;
+const highest = t => `${esc(t.high)} <b>${scale()[1]}</b>`;
+const ends = t => `<div class="ends"><span>${lowest(t)}</span><span>${highest(t)}</span></div>`;
+// On the tower, one theme's ends are written on the roof and the street. Two themes need theirs spelled out.
+const themeTitles = () => S.themes.map(t => `<h2>${esc(t.title)}</h2>${S.themes.length > 1 ? ends(t) : ''}`).join('');
+const rules = mods => mods.length ? `<ul class="rules">${mods.map(m => `<li><b>${m.name}</b>${m.text}</li>`).join('')}</ul>` : '';
+const twist = id => S.mods.find(m => m.id === id);
+const nobody = () => twist('lights') ? 'No name' : 'Mystery guest';
+const who = c => [c.mine ? (c.secret ? 'You, in secret' : 'You') : c.owner ?? nobody(), c.as && `as ${c.as}`, themeTag(c)].filter(Boolean).map(esc).join(' · ');
+const clueText = c => c.faded ? '<span class="soft">Clue vanished</span>' : c.clue ? esc(c.clue) : '<span class="soft">No clue given</span>';
+const bars = rows => `<ul class="bars">${rows.map(r => `<li class="${r.you ? 'mebar' : ''}">${r.look ? Avatar.draw(r.look, { crowned: r.crowned }) : '<span></span>'}<span class="name">${esc(r.name)}</span><span class="track"><span class="fill" style="width:${pct(r.v)}"></span></span><span class="pct">${pct(r.v)}</span></li>`).join('')}</ul>`;
+const cables = (left = Effects.lives ?? S.lives) => `<span class="cables" role="img" aria-label="${left} of ${S.maxLives} cables left">${left}<svg aria-hidden="true" width="${Math.min(S.maxLives * 7, 40)}" height="24" preserveAspectRatio="none" viewBox="0 0 ${S.maxLives * 7} 24">${Array.from({ length: S.maxLives }, (_, i) => {
+  const x = i * 7 + 3.5;
+  return i < left ? `<path d="M${x} 0v24" stroke="#ffe08a" stroke-width="4" stroke-dasharray="4 1.5"/>` : `<path d="M${x} 0v6l-2 3M${x} 24v-5l2-3" stroke="#ffa391" stroke-width="2" fill="none"/>`;
+}).join('')}</svg></span>`;
+
+// The old-fashioned floor indicator over the elevator doors, lit up to your number.
+function dial(n) {
+  const [lo, hi] = scale(), t = (n - lo) / (hi - lo);
+  const at = (share, r) => { const a = Math.PI * (1 - share); return `${(175 + r * Math.cos(a)).toFixed(1)} ${(176 - r * Math.sin(a)).toFixed(1)}`; };
+  const bulbs = Array.from({ length: 23 }, (_, i) => { const [x, y] = at(i / 22, 150).split(' '); return `<circle cx="${x}" cy="${y}" r="7" ${i / 22 <= t + .001 ? 'fill="#ffe08a" data-lit' : 'fill="#3f4da0"'}/>`; }).join('');
+  return `<svg class="dial" data-share="${t.toFixed(3)}" viewBox="0 0 350 190" role="img" aria-label="Your secret number is ${signed(n)}"><path d="M4 190V176a171 171 0 0 1 342 0v14z" fill="#1a2462"/>${bulbs}<path class="needle" d="M${at(t, 134)}L${at(t - .025, 106)}L${at(t + .025, 106)}z" fill="#ff6b4a"/><text x="175" y="170" class="${signed(n).length > 2 ? 'long' : ''} ${n < 0 ? 'neg' : ''}">${signed(n)}</text></svg>`;
+}
+
+const face = (c, mood) => c.look ? Avatar.draw(c.look, { mood: mood ?? (c.away ? 'asleep' : undefined) }) : '<span class="face face-mystery" aria-hidden="true">?</span>';
+const inside = (c, { mood, note = '', n } = {}) => `${face(c, mood)}<span class="body"><span class="clue">${clueText(c)}</span><span class="who">${who(c)}${note}</span></span>${n === undefined ? '' : `<span class="n">${n}</span>`}`;
+
+// floors: lowest first. They are drawn highest first, so the tower builds up from the street.
+function tower(floors, { elevator = '' } = {}) {
+  const one = S.themes.length === 1;
+  return `<div class="tower ${S.cards.length > 6 ? 'tall' : ''} ${elevator ? 'shafted' : ''}">
+    <div class="roofsign"><span>${one ? highest(S.themes[0]) : 'Highest'}</span></div>
+    <div class="building">${elevator}<ol>${floors.map(f => `<li class="floor">${f}</li>`).reverse().join('')}</ol></div>
+    <div class="street">${one ? lowest(S.themes[0]) : 'Lowest'}</div></div>`;
+}
+
+// The question to answer, with every twist that changes what you may write built in.
+function question(c) {
+  const on = twist, n = signed(c.number);
+  const what = on('food') ? 'Which food or drink' : on('movie') ? 'Which movie or TV show' : on('animal') ? 'Which animal' : on('person') ? 'Which famous person or character' : on('emoji') ? 'Which emoji' : on('oneword') ? 'Which single word' : 'What';
+  const era = on('era')?.value, rule = on('noe') ? ' Don’t use the letter E.' : on('three') ? ' Use exactly three words.' : on('letter') ? ` Start with the letter ${on('letter').value}.` : '';
+  return `${era ? `In ${era}, ${what[0].toLowerCase()}${what.slice(1)}` : what} would ${c.as ? esc(c.as) : on('role')?.value ?? 'you'} rate ${n}${scale()[0] < 0 ? '' : ' out of 100'}?${rule}`;
+}
+// Where the number sits on the scale, in words.
+function position(c) {
+  const t = S.themes[c.theme] ?? S.themes[0], [lo, hi] = scale(), at = (c.number - lo) / (hi - lo), low = `“${esc(t.low)}”`, high = `“${esc(t.high)}”`;
+  if (lo < 0) return Math.abs(c.number) <= 5 ? `Around zero, so neither ${low} nor ${high}.` : c.number < 0 ? `Below zero, so towards ${low}.` : `Above zero, so towards ${high}.`;
+  return at < .15 ? `Very close to ${low}.` : at < .42 ? `Nearer to ${low} than ${high}.` : at <= .58 ? `About halfway between ${low} and ${high}.` : at <= .85 ? `Nearer to ${high} than ${low}.` : `Very close to ${high}.`;
+}
+
+const crowd = () => `<div class="crowd">${S.players.filter(p => p.playing).map(p => Avatar.draw(p.look, { mood: !p.online ? 'asleep' : p.done ? 'delighted' : 'focused' })).join('')}</div>`;
+const pickers = () => {
+  const button = (key, value, inside, label) => `<button type="button" data-act="look" data-key="${key}" data-value="${value}" aria-pressed="${ui.look[key] === value}" aria-label="${label}">${inside}</button>`;
+  const names = { arch: 'Arch shape', circle: 'Round shape', square: 'Square shape', none: 'No accessory', jester: 'Jester hat', bowtie: 'Bow tie' };
+  const label = v => names[v] ?? v[0].toUpperCase() + v.slice(1);
+  return Object.entries(Avatar.options).map(([key, list]) => `<div class="picker">${list.map(v =>
+    button(key, v, key === 'colour' ? `<span class="dot face-${v}"></span>` : Avatar.draw({ ...ui.look, [key]: v }), label(v))).join('')}</div>`).join('');
+};
+const profile = () => `<div class="you">${Avatar.draw(ui.look, { large: true })}<div><label for="name">Your name</label><input id="name" maxlength="14" autocomplete="off" placeholder="Name"></div></div>
+  <div class="look-heading"><span>Choose your look</span><button type="button" class="link" data-act="surprise">Surprise me</button></div>${pickers()}`;
+const returnBtn = code => { const seat = code.length === 4 && seats.device(code); return seat ? `<button class="secondary" data-act="return">Return as ${esc(seat.name)}</button>` : ''; };
+const skyline = little => `<div class="skyline"><svg aria-hidden="true" viewBox="0 0 390 128" preserveAspectRatio="xMidYMax meet" style="overflow:visible"><circle cx="342" cy="34" r="20" fill="#ffe9ad"/><path d="M0 128V74h30V52h38v76zM78 128V92h40v36zM276 128V84h36v44zM322 128V66h36v22h32v40z" fill="#1a2462"/><path d="M39 66h7M52 66h7M39 80h7M10 90h7M88 106h7M102 106h7M286 100h7M299 100h7M332 82h7M345 82h7M332 98h7M369 104h7" stroke="#ffe08a" stroke-width="7"/><path d="M-200 125h800" stroke="#1a2462" stroke-width="6"/></svg><div class="board ${little ? 'little' : ''}"><h1>Going Up</h1></div></div>`;
+
+const ROUND_WORDS = { 5: 'five', 7: 'seven', 10: 'ten' };
+const howto = () => `<ol class="howto" aria-label="How to play">${[
+  ['Get a secret floor', 'It’s a number, usually from 1 to 100. Never say it.'],
+  ['Give a clue', 'Write something that would score that number for the theme.'],
+  ['Build the tower', 'Talk it out and put every clue in order, lowest at the bottom.'],
+  [`Survive ${ROUND_WORDS[S.settings.rounds]} rounds`, 'Each clue out of order snaps a cable. A perfect tower repairs one.'],
+].map(([title, text], i) => `<li><span class="lamp">${i + 1}</span><span><b>${title}</b>${text}</span></li>`).join('')}</ol>`;
+
+function waitingOn() {
+  const left = S.players.filter(p => p.playing && p.online && !p.done);
+  if (!left.length) return 'Everyone is ready.';
+  const you = left.some(p => p.id === S.you.id), others = left.filter(p => p.id !== S.you.id).map(p => p.name);
+  return left.length > 3 ? `Waiting for ${you ? `you and ${left.length - 1} others` : `${left.length} players`}` : `Waiting for ${esc(list(you ? ['you', ...others] : others))}`;
+}
+const skipBtn = label => S.you.host ? `<button class="link" data-act="skip">${label}</button>` : '';
+
+// ---------- screens: each returns { main, foot } ----------
+const screens = {
+  home() {
+    if (ui.invite) return { main: `${skyline(true)}<h2 class="center">You’re invited to room ${esc(ui.invite)}</h2>${profile()}
+      <p><button class="primary" data-act="join">Join room</button></p>${returnBtn(ui.invite)}
+      <p class="center"><button class="link" data-act="notInvited">Not your room?</button></p>`, foot: '' };
+    return { main: `${skyline()}
+      <p class="center">Everyone gets a secret floor from 1 to 100. Give a clue, then work out who belongs where.</p>
+      ${profile()}
+      <p><button class="primary" data-act="create">Create a room</button></p>
+      ${ui.joining ? `<label for="code">Room code</label><div class="codeform"><input id="code" class="code" maxlength="4" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="ABCD"><button class="primary" data-act="join">Join</button></div>${returnBtn(ui.code)}`
+        : '<button class="secondary" data-act="openJoin">Join a room</button>'}`, foot: '' };
+  },
+
+  lobby() {
+    const s = S.settings, me = S.players.find(p => p.id === S.you.id), bots = S.players.filter(p => p.bot).length;
+    const missing = S.minPlayers - S.players.length;
+    const offline = S.players.filter(p => !p.online), unready = S.players.filter(p => !p.done);
+    const status = missing > 0 ? `Need ${missing} more player${missing > 1 ? 's' : ''} to start. Best with 4 or more.`
+      : offline.length ? `Waiting for ${esc(list(offline.map(p => p.name)))} to reconnect`
+      : unready.length ? `Waiting for ${esc(list(unready.map(p => p.name)))} to ready up` : 'Everyone is ready';
+    const canStart = missing <= 0 && !offline.length && !unready.length;
+    const opt = (v, label, cur) => `<option value="${v}" ${String(cur) === v ? 'selected' : ''}>${label}</option>`;
+    const settings = S.you.host ? `<h3>Game settings</h3>
+      <div class="field"><label for="rn">Game length</label><select id="rn" data-set="rounds">${opt('5', '5 rounds', s.rounds)}${opt('7', '7 rounds', s.rounds)}${opt('10', '10 rounds', s.rounds)}</select></div>
+      ${s.rounds > 5 ? `<p class="small soft">${s.rounds === 10 ? 'The big challenge. You start with 4 extra cables' : 'You start with 2 extra cables'}, and the twists build up more slowly.</p>` : ''}
+      <div class="field"><label for="each">Numbers each</label><select id="each" data-set="each">${opt('auto', 'Automatic', s.each)}${opt('1', 'One', s.each)}${opt('2', 'Two (max 5 players)', s.each)}</select></div>
+      <div class="field"><label for="tm">Timers</label><select id="tm" data-set="timer">${opt('normal', 'Normal', s.timer)}${opt('relaxed', 'Relaxed', s.timer)}${opt('off', 'Off', s.timer)}</select></div>
+      <div class="field"><label for="tw">Twists</label><select id="tw" data-set="twists">${opt('true', 'Stacking', s.twists)}${opt('false', 'None', s.twists)}</select></div>
+      <div class="field"><label for="pr">Predictions</label><select id="pr" data-set="predictions">${opt('false', 'Off', s.predictions)}${opt('true', 'On', s.predictions)}</select></div>
+      <p class="small soft">With predictions on, everyone privately guesses the order before the debate, for awards at the end of each round.</p>
+      <div class="field"><span>Bots for testing</span><div class="stepper"><button data-act="removeBot" aria-label="Remove a bot" ${bots ? '' : 'disabled'}>−</button><span aria-live="polite">${bots}</span><button data-act="addBot" aria-label="Add a bot" ${S.players.length < 10 ? '' : 'disabled'}>+</button></div></div>` : '';
+    const invite = link?.local
+      ? `<p>Room code</p><div class="bigcode">${S.code}</div><p class="soft">Phones can’t reach this room, because the game is running for this computer only. Start it with <b>npm start</b> to invite people, or add bots below.</p>`
+      : `<div class="qr"><img src="/qr.svg?room=${S.code}" alt="QR code to join this room"><div><span>Room code</span><div class="bigcode">${S.code}</div><div class="small soft break">Scan with a phone on the same Wi-Fi, or open ${esc(link ? new URL(link.link).host : '')}</div></div></div>
+        <div class="invite">${navigator.share ? '<button class="link" data-act="share">Share invitation</button>' : ''}<button class="link" data-act="copy">Copy invitation link</button></div>`;
+    return {
+      main: `${skyline(true)}${howto()}${invite}
+        <h3>Players (${S.players.length} of 10)</h3><ul>${S.players.map(playerRow).join('')}</ul>
+        ${settings}
+        <h3>Sound on this phone</h3>
+        <div class="field"><label for="snd">Sound effects</label><select id="snd" data-sound="sound">${opt('true', 'On', soundOn())}${opt('false', 'Off', soundOn())}</select></div>
+        <div class="field"><label for="mus">Elevator music</label><select id="mus" data-sound="music">${opt('true', 'On', musicOn())}${opt('false', 'Off', musicOn())}</select></div>
+        <p class="small soft">${S.you.host ? 'You’re the host, so this phone plays the sound for the whole room. Turn it up. Music plays while everyone writes clues.' : 'The host’s phone plays the sound for the room, so this one starts off quiet.'}</p>
+        <p><button class="link" data-act="leave">Leave room</button></p>`,
+      foot: `<p id="status">${status}</p>${S.you.host ? `<button class="primary" data-act="start" ${canStart ? '' : 'disabled'}>Start game</button>`
+        : `<button class="primary ${me.done ? 'done' : ''}" data-act="ready" data-on="${me.done ? '' : 1}">${me.done ? 'Ready. Tap to undo' : 'Ready up'}</button>`}`,
+    };
+  },
+
+  clue() {
+    const pair = S.mine.length > 1, unsent = S.mine.filter(c => !c.submitted);
+    // One clue at a time: the one you tapped, or else the next one still to write.
+    const now = S.mine.find(c => c.id === ui.clueId) ?? unsent[0];
+    const sentRow = c => `<div class="sent">${pair ? `<span class="n">${signed(c.number)}</span>` : ''}<span class="said">${esc(c.clue)}${S.themes.length > 1 && pair ? `<small>${esc(themeTag(c))}</small>` : ''}</span><button class="link" data-act="edit" data-id="${c.id}" aria-label="Edit “${esc(c.clue)}”">Edit</button></div>`;
+    let main;
+    if (!S.mine.length) main = `<h2>You’ll join in next round</h2>${S.themes.map(t => `<h3>${esc(t.title)}</h3>${ends(t)}`).join('')}`;
+    else {
+      const shown = now ?? S.mine[0], theme = S.themes[shown.theme] ?? S.themes[0], done = !unsent.length;
+      const tabs = pair && !done ? `<div class="floors">${S.mine.map((c, i) => `<button data-act="pickClue" data-id="${c.id}" aria-pressed="${c === now}"><span class="lamp">${signed(c.number)}</span><span>Clue ${i + 1}<small>${c.submitted ? 'Sent' : c === now ? 'Writing now' : 'Still to write'}</small></span></button>`).join('')}</div>` : '';
+      const plate = done ? `<h3>${pair ? 'Both clues sent' : 'Clue sent'}</h3>${S.mine.map(sentRow).join('')}`
+        : now.submitted ? `<h3>Your clue for ${signed(now.number)}</h3><div class="sent"><span class="said">${esc(now.clue)}</span><button class="link" data-act="edit" data-id="${now.id}">Edit</button></div>`
+        : `<label for="clue-${now.id}">${question(now)}</label><p>${position(now)}</p><input id="clue-${now.id}" data-clue="${now.id}" maxlength="60" autocomplete="off" enterkeyhint="done" placeholder="Type your clue"><button class="primary" data-act="clue" data-id="${now.id}">Send clue</button><p class="aside">Everyone will see your clue, but not your number.</p>`;
+      main = `<div class="center ${S.mods.length || pair ? 'busy' : ''}">${done && pair ? themeTitles() : `<h2>${esc(theme.title)}</h2>${tabs}${dial(shown.number)}${ends(theme)}`}</div>
+        <div class="lift"><div class="doors"><section class="plate">${plate}</section>${rules(S.mods)}<div class="panels" aria-hidden="true"><div><i></i><i></i><i></i><i></i></div></div></div></div>`;
+    }
+    return { main, foot: `${crowd()}<p id="status">${waitingOn()}</p>${S.you.host ? `<button class="link" data-act="newTheme">New theme and numbers</button> ${skipBtn('Move on')}` : ''}` };
+  },
+
+  predict() {
+    if (!S.you.playing) return { main: `<h2>Everyone is predicting the order</h2>${S.themes.map(t => `<h3>${esc(t.title)}</h3>${ends(t)}`).join('')}`, foot: `<p id="status">${waitingOn()}</p>${skipBtn('Move on')}` };
+    const me = S.players.find(p => p.id === S.you.id);
+    const byId = Object.fromEntries(S.cards.map(c => [c.id, c]));
+    const number = c => c.mine ? signed(S.mine.find(m => m.id === c.id).number) : undefined;
+    const pool = S.cards.filter(c => !ui.pred.includes(c.id));
+    const floors = ui.pred.map((id, i) => { const c = byId[id]; return `<button class="window ${c.mine ? 'mine' : ''}" data-act="unplace" data-id="${id}" ${me.done ? 'disabled' : ''} aria-label="Remove ${esc(c.clue ?? 'clue')} from floor ${i + 1}">${inside(c, { n: number(c) })}</button>
+      ${me.done ? '' : `<button class="nudge" data-act="predMove" data-i="${i}" data-d="1" data-id="${id}" aria-label="Move up" ${i < ui.pred.length - 1 ? '' : 'disabled'}>▲</button><button class="nudge" data-act="predMove" data-i="${i}" data-d="-1" data-id="${id}" aria-label="Move down" ${i ? '' : 'disabled'}>▼</button>`}`; });
+    // The waiting list shrinks from the top as the tower grows from the street, so nothing jumps around.
+    return {
+      main: `<h2>Your prediction</h2><p>${me.done ? 'Locked in. You’ll see how you did after the reveal.' : `Keep this to yourself. Tap the clues from lowest to highest${ui.pred.length ? '' : ', starting with the lowest'}.`}</p>
+        ${S.themes.length > 1 ? themeTitles() : `<h3 style="margin:8px 0 2px">${esc(S.themes[0].title)}</h3>`}
+        ${S.mods.length ? `<p class="small twists">${S.mods.map(m => m.name).join(' · ')}</p>` : ''}
+        ${pool.length ? `<div class="waiting ${S.cards.length > 6 ? 'tall' : ''}">${pool.map(c => `<button class="window dark ${c.mine ? 'mine' : ''}" data-act="place" data-id="${c.id}">${inside(c, { n: number(c) })}</button>`).join('')}</div>` : ''}
+        ${tower(floors)}${S.mods.length ? `<div style="height:12px"></div>${rules(S.mods)}` : ''}`,
+      foot: me.done ? `${crowd()}<p id="status">${waitingOn()}</p>${skipBtn('Move on')}`
+        : `<button class="primary" data-act="lock" ${pool.length ? 'disabled' : ''}>${pool.length ? `${pool.length} left to place` : 'Lock in prediction'}</button>${skipBtn('Move everyone on')}`,
+    };
+  },
+
+  debate() {
+    const me = S.players.find(p => p.id === S.you.id);
+    const silent = twist('silence');
+    const sel = ui.sel;
+    const floors = S.cards.map((c, i) => `<button class="window ${c.id === sel ? 'picked' : c.mine ? 'mine' : ''}" data-act="spot" data-id="${c.id}" data-i="${i}">${inside(c, { mood: c.ready ? 'delighted' : undefined, note: c.away ? ' · away' : '' })}</button>
+      ${c.id === sel && c.movable ? `<button class="nudge" data-act="nudge" data-i="${i}" data-d="1" aria-label="Move up a floor" ${i < S.cards.length - 1 ? '' : 'disabled'}>▲</button><button class="nudge" data-act="nudge" data-i="${i}" data-d="-1" aria-label="Move down a floor" ${i ? '' : 'disabled'}>▼</button>` : ''}`);
+    const several = S.mine.length > 1, helping = S.cards.some(c => c.movable && !c.mine);
+    return {
+      main: `${themeTitles()}
+        <p>${silent ? 'No talking! ' : 'Talk it out. '}${!S.you.playing ? 'You’ll join in next round, but do weigh in.' : several ? 'Tap one of your clues, then the floor it should move to.' : 'Tap the floor where your clue belongs.'} Don’t say your number.</p>
+        ${S.mods.length ? `<p class="small twists">${S.mods.map(m => m.name).join(' · ')}</p>` : ''}${S.movesLeft === null ? '' : `<p class="twists">${S.movesLeft ? `${plural(S.movesLeft, 'move')} left for the whole group` : 'No moves left. This is your final order.'}</p>`}
+        ${tower(floors)}
+        ${S.mine.length ? `<button data-act="peek" style="width:100%;margin:12px 0 4px">${ui.peek ? `Your number${several ? 's' : ''}: ${S.mine.map(c => `${signed(c.number)}${several ? ` (${esc(c.clue ?? 'no clue')})` : ''}`).join(', ')}` : `Peek at my number${several ? 's' : ''}`}</button>` : ''}
+        ${helping ? '<p class="small soft">As host, you can also move clues for bots and anyone offline. Tap your highlighted clue to put it down, then tap theirs.</p>' : ''}${rules(S.mods)}`,
+      foot: `<div class="statusrow"><p id="status">${waitingOn()}</p>${skipBtn('Reveal now')}</div>${S.you.playing ? `<button class="primary ${me.done ? 'done' : ''}" data-act="ready" data-on="${me.done ? '' : 1}">${me.done ? 'Ready. Tap to undo' : 'Happy with this order'}</button>` : ''}`,
+    };
+  },
+
+  reveal() {
+    const next = S.cards[S.flipped], last = S.cards[S.flipped - 1];
+    const canFlip = next && (next.mine || (next.movable && next.away));
+    const news = S.flips.at(-1) === 'miss' ? `${signed(last.number)} is below ${signed(S.cards[S.flipped - 2].number)}, so a cable snapped.`
+      : S.flips.at(-1) === 'near' ? `${signed(last.number)} is only just below ${signed(S.cards[S.flipped - 2].number)}, so it’s forgiven.` : 'Lowest floor first, going up.';
+    return {
+      main: `${themeTitles()}${revealed()}`,
+      foot: `<p id="status" aria-live="polite">${news}${canFlip ? '' : next ? ` <b>Next: ${next.owner ? esc(next.owner) : twist('lights') ? `whoever wrote “${next.clue ? esc(next.clue) : 'nothing'}”` : 'the mystery guest'}</b>` : ' <b>That’s everyone.</b>'}</p>${canFlip ? `<button class="primary" data-act="flip" data-i="${S.flipped}">Reveal ${next.mine ? 'your' : esc(next.owner) + '’s'} floor</button>` : ''}`,
+    };
+  },
+
+  result() {
+    return { main: `${resultBlock()}<h3>Your tower</h3>${themeTitles()}${revealed()}`,
+      foot: S.you.host ? `<button class="primary" data-act="next">Start round ${S.round + 1}</button>` : '<p id="status">Waiting for the host to continue</p>' };
+  },
+
+  over() {
+    const top = S.standings.filter(s => s.avg === S.standings[0].avg).map(s => s.name);
+    const most = Math.max(0, ...S.standings.map(s => s.clear));
+    const clear = S.standings.filter(s => s.clear === most).length <= 3 ? most : 0; // a five-way tie isn’t an award
+    return {
+      main: `<p class="headline ${S.won ? 'good' : 'bad'}">${S.won ? 'You reached the top!' : 'Going down!'}</p>
+        <p>${verdict()}</p>
+        ${S.won ? rooftop() : ''}
+        ${clueOfTheGame()}
+        <h3>Passenger awards</h3>${medals()}
+        ${closeCall()}
+        ${top.length || clear ? '<h3>Best predictions</h3>' : ''}<ul class="awards">
+          ${top.length ? `<li><b>Mind Reader of the game</b>${esc(list(top))}, with the best predictions overall</li>` : ''}
+          ${clear ? `<li><b>Crystal Clear</b>${esc(list(S.standings.filter(s => s.clear === clear).map(s => s.name)))}, with the clearest clue in ${plural(clear, 'round')}</li>` : ''}
+        </ul>
+        ${S.standings.length ? `<h3>Average prediction accuracy</h3>${bars(S.standings.map(s => ({ name: s.name, look: s.look, crowned: s.avg === S.standings[0].avg, v: s.avg, you: s.you })))}` : ''}
+        <h3>${S.won ? 'The climb' : 'How far you got'}</h3>${climb()}
+        <h3>The last round</h3>${resultBlock(true)}<div style="height:12px"></div>${themeTitles()}${revealed()}`,
+      foot: S.vote.closed ? (S.you.host ? '<button class="primary" data-act="again">Back to lobby</button>' : '<p id="status">Waiting for the host</p>')
+        : `<p id="status" aria-live="polite">${S.vote.can && !S.vote.mine ? `<b>${S.vote.final ? 'It’s a tie. Vote again!' : 'Vote for your favourite clue.'}</b> ` : ''}${S.vote.count} of ${S.vote.of} have voted.</p>
+          ${S.you.host ? `<div><button class="link" data-act="countVotes" ${S.vote.count ? '' : 'disabled'}>Count votes now</button> <button class="link" data-act="again">Back to lobby</button></div>` : ''}`,
+    };
+  },
+};
+
+// ---------- the end of the game ----------
+function verdict() {
+  const snapped = S.history.reduce((n, h) => n + h.misses, 0), rounds = ROUND_WORDS[S.totalRounds];
+  if (!S.won) return `The last cable snapped in round ${S.round} of ${S.totalRounds}.`;
+  if (!snapped) return `All ${rounds} rounds without snapping a single cable. The penthouse is yours.`;
+  if (S.comeback) return `All ${rounds} rounds survived.`; // the badge tells the rest
+  if (S.lives === S.maxLives) return `All ${rounds} rounds survived, and every cable is still holding.`;
+  return `All ${rounds} rounds survived, with ${S.lives} of ${S.maxLives} cables left.`;
+}
+function rooftop() {
+  const cards = S.history.reduce((n, h) => n + h.cards, 0), misses = S.history.reduce((n, h) => n + h.misses, 0);
+  const bulbs = Array.from({ length: 15 }, (_, i) => { const x = 12 + i * 23.3, sag = (x % 116.7) / 116.7; return `<circle cx="${x.toFixed(1)}" cy="${(6 + 72 * sag * (1 - sag)).toFixed(1)}" r="4.5" fill="${['#ffe08a', '#ff8d70', '#a4f0bd', '#8dd2fb', '#ffa6cd'][i % 5]}"/>`; }).join('');
+  return `<div class="rooftop">
+    <svg class="lights" aria-hidden="true" viewBox="0 0 350 34" preserveAspectRatio="none"><path d="M0 6q58.35 36 116.7 0q58.35 36 116.7 0q58.3 36 116.6 0" fill="none" stroke="#151d50" stroke-width="2.5"/>${bulbs}</svg>
+    <ul class="party" aria-hidden="true">${S.players.map((p, i) => `<li style="--i:${i}">${Avatar.draw(p.look, { mood: 'delighted' })}</li>`).join('')}</ul>
+    <ul class="suite"><li><b>${cards - misses}/${cards}</b>clues in order</li><li><b>${S.history.filter(h => h.flawless).length}/${S.history.length}</b>perfect towers</li><li><b>${S.lives}/${S.maxLives}</b>cables left</li></ul>
+  </div>
+  ${S.comeback ? `<div class="plaque"><svg aria-hidden="true" width="26" height="44" viewBox="0 0 26 44"><path d="M13 0v44" stroke="#ffe08a" stroke-width="6" stroke-dasharray="6 2"/><path d="M3 0v10l-2 4M23 0v8l2 4M3 44V34l-2-4M23 44V36l2-4" stroke="#ffa391" stroke-width="3" fill="none"/></svg><span><b>Comeback!</b>Down to the last cable in ${S.comeback.round === S.totalRounds ? 'the final round' : `round ${S.comeback.round}`}, and you still made it to the top.</span></div>` : ''}`;
+}
+// Everyone votes at once, round by round, because a long game can have a hundred clues.
+function clueOfTheGame() {
+  const v = S.vote, heading = '<h3>Clue of the Game</h3>';
+  if (v.closed) {
+    if (!v.winners.length) return '';
+    if (v.winners.length > 3) return `${heading}<p class="soft">No clear favourite. ${v.winners.length} clues tied with ${plural(v.most, 'vote')} each.</p>`;
+    return heading + (v.winners.length > 1 ? `<p class="soft">Still a tie, so they share it!</p>` : '') + v.winners.map(w => `<div class="champion">${w.look ? Avatar.draw(w.look, { mood: 'delighted', crowned: true }) : ''}<strong>“${esc(w.clue)}”</strong><span>${esc(w.owner)}${w.you ? ' (you)' : ''}, for ${signed(w.number)}</span><small>Round ${w.round}, ${esc(w.theme)}<br>${plural(v.most, 'vote')}</small></div>`).join('');
+  }
+  const choice = c => `<button class="window" data-act="vote" data-id="${c.id}" aria-pressed="${c.id === v.mine}" ${c.mine || !v.can ? 'disabled' : ''}><span class="body"><span class="clue">${esc(c.clue)}</span>${v.final ? `<span class="who">${esc(c.theme)}</span>` : ''}${c.mine ? '<span class="who"><b>Yours</b></span>' : c.id === v.mine ? '<span class="who"><b>Your vote</b></span>' : ''}</span><span class="n">${signed(c.number)}</span></button>`;
+  if (v.final) return `${heading}<p class="runoff"><b>It’s a tie!</b> ${v.can ? 'Vote once more, just between these.' : 'The players are voting once more, just between these.'}</p><div class="ballot"><div class="choices">${S.clues.map(choice).join('')}</div></div>`;
+  const picked = S.clues.find(c => c.id === v.mine), rounds = S.history.filter(h => S.clues.some(c => c.round === h.round));
+  const open = ui.ballot ?? (rounds.length === 1 ? rounds[0].round : null);
+  return `${heading}<p>${!v.can ? 'The players are voting for their favourite clue.' : picked ? `You voted for <b>“${esc(picked.clue)}”</b>. You can change it until the votes are counted.` : 'Which clue was the best? Tap a round to see its clues, then tap your favourite.'}</p>
+    <ol class="ballot">${rounds.map(h => `<li><button class="round-row" data-act="ballot" data-id="${h.round}" aria-expanded="${open === h.round}"><span class="lamp">${h.round}</span><span>${h.themes.map(esc).join(' and ')}</span><svg class="chevron" aria-hidden="true" width="16" height="10" viewBox="0 0 16 10"><path d="M2 2l6 6 6-6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg></button>
+      ${open === h.round ? `<div class="choices">${S.clues.filter(c => c.round === h.round).sort((a, b) => b.number - a.number).map(choice).join('')}</div>` : ''}</li>`).join('')}</ol>`;
+}
+const medals = () => `<ul class="medals">${[...S.awards].sort((a, b) => b.you - a.you).map(a => `<li class="${a.you ? 'me' : ''}">${Avatar.draw(a.look, { large: true, mood: S.won ? 'delighted' : undefined })}<span><b>${esc(a.title)}</b>${esc(a.name)}${a.you ? ' (you)' : ''}<small>${esc(a.text)}</small></span></li>`).join('')}</ul>`;
+function closeCall() {
+  const c = S.closest;
+  if (!c) return '';
+  const floor = x => `<li class="floor"><div class="window">${face(x, 'delighted')}<span class="body"><span class="clue">${esc(x.clue)}</span><span class="who">${esc(x.owner)}</span></span><span class="n">${signed(x.number)}</span></div></li>`;
+  return `<h3>Closest call</h3><p class="soft">Round ${c.round}${c.theme ? `, ${esc(c.theme)}` : ''}. Only ${c.gap} apart, and in the right order.</p><ol class="closecall">${floor(c.high)}${floor(c.low)}</ol>`;
+}
+const climb = () => `<ol class="climb">${S.history.map(h => `<li class="${h.flawless ? 'perfect' : ''}"><span class="lamp">${h.round}</span><span>${h.themes.map(esc).join(' and ')}${h.mods.length ? `<small>${h.mods.map(esc).join(', ')}</small>` : ''}</span><span class="outcome ${h.flawless ? 'good' : h.misses ? 'bad' : ''}">${h.flawless ? 'Perfect' : h.misses ? `${h.misses} snapped` : 'Safe'}${h.gained ? '<small>1 repaired</small>' : ''}</span></li>`).join('')}</ol>`;
+
+function playerRow(p) {
+  const lobby = S.phase === 'lobby';
+  const state = !p.online ? 'Offline' : p.bot ? 'Bot' : lobby ? (p.host ? 'Host' : p.done ? 'Ready' : 'Not ready yet') : p.playing ? 'Playing' : 'Joins next round';
+  return `<li class="player">${Avatar.draw(p.look, { large: true, mood: p.online ? undefined : 'asleep' })}<div>${esc(p.name)}${p.id === S.you.id ? ' (you)' : ''}<small class="${lobby && p.done && !p.host && !p.bot ? 'good' : ''}">${state}${p.host && state !== 'Host' ? ' · Host' : ''}</small></div>
+    ${S.you.host && p.id !== S.you.id ? `<button class="link" data-act="kick" data-id="${p.id}" aria-label="Remove ${esc(p.name)}">Remove</button>` : ''}</li>`;
+}
+
+// The tower with its elevator, which rises to each floor as it is revealed. placeCab() puts it in position.
+function revealed() {
+  const live = S.phase === 'reveal', crashed = S.phase === 'over' && !S.won;
+  const stop = crashed ? 0 : Math.max(0, S.flipped - 1);
+  const snapped = crashed || (live && S.flips.at(-1) === 'miss');
+  const floors = S.cards.map((c, i) => {
+    const flip = S.flips[i], shut = c.number === null;
+    const note = flip === 'miss' ? ' · <span class="miss">Out of order</span>' : flip === 'near' ? ' · <span class="near">Near miss, forgiven</span>' : '';
+    return `<div class="window ${shut ? 'dark' : ''} ${flip === 'miss' ? 'wrong' : ''} ${live && i === S.flipped ? 'up' : c.mine ? 'mine' : ''} ${live && i === stop ? 'now' : ''}" ${i === stop ? 'data-stop' : ''}>${inside(c, { mood: { ok: 'delighted', near: 'surprised', miss: 'surprised' }[flip], note, n: shut ? '?' : signed(c.number) })}</div>`;
+  });
+  return tower(floors, { elevator: `<div class="shaft ${snapped ? 'snapped' : ''} ${live ? 'now' : ''}" aria-hidden="true"><i class="rope a"></i><i class="rope b"></i><div class="cab"></div></div>` });
+}
+function placeCab() {
+  const stop = document.querySelector('[data-stop]'), shaft = document.querySelector('.shaft');
+  if (!shaft || !stop) { ui.cab = null; return; }
+  const cab = shaft.querySelector('.cab');
+  const y = stop.getBoundingClientRect().top - shaft.getBoundingClientRect().top + (stop.offsetHeight - cab.offsetHeight) / 2;
+  const ropes = [...shaft.querySelectorAll('.rope')], cut = shaft.classList.contains('snapped');
+  cab.style.top = y + 'px';
+  ropes.forEach((r, i) => { r.style.height = Math.max(0, cut && !i ? y - 12 : y + 3) + 'px'; });
+  const from = ui.cab;
+  ui.cab = y;
+  if (from == null || Math.abs(from - y) < 1 || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const ride = { duration: Effects.RIDE, easing: 'cubic-bezier(.4, 0, .2, 1)' };
+  cab.animate([{ top: from + 'px' }, { top: y + 'px' }], ride);
+  ropes.forEach(r => r.animate([{ height: from + 3 + 'px' }, { height: r.style.height }], ride));
+}
+
+function resultBlock(brief) {
+  const r = S.result;
+  const head = r.flawless ? 'Flawless ride!' : r.misses === 0 ? 'Safe, just about' : `${plural(r.misses, 'cable')} snapped`;
+  const group = pct(r.group);
+  return `${brief ? '' : `<p class="headline ${r.misses ? 'bad' : 'good'}">${head}</p>${r.gained ? '<p>A cable has been repaired.</p>' : ''}`}
+    <ul class="awards">
+      ${r.best.length ? `<li><b>Mind Reader</b>${esc(list(r.best))}, with a ${pct(r.scores[0].score)} accurate prediction</li>` : ''}
+      ${r.clearest.length && r.clearest.length <= 3 ? `<li><b>Crystal Clear</b>${r.clearest.map(c => `${esc(c.name)}, “${esc(c.clue)}” for ${signed(c.number)}`).join('<br>')}</li>` : ''}
+      ${r.beatGroup.length ? `<li><b>Should’ve Listened</b>${esc(list(r.beatGroup))} beat the group’s ${group}</li>` : ''}
+    </ul>
+    ${!brief && r.scores.length ? `<h3>Predictions</h3>${bars([...r.scores.map(s => ({ name: s.name, look: s.look, crowned: s.best, v: s.score, you: s.you })), { name: 'The group', v: r.group }])}<p class="small soft">Share of clue pairs in the right order.</p>` : ''}`;
+}
+
+// ---------- drawing ----------
+let last = {};
+function put(id, html) {
+  if (last[id] === html) return false;
+  last[id] = html;
+  // Redrawing replaces the buttons, so put keyboard focus back where it was.
+  const a = document.activeElement, box = $(id), d = a?.dataset ?? {};
+  const again = box.contains(a) && (a.id ? '#' + a.id : d.act && `[data-act="${d.act}"]${d.id ? `[data-id="${d.id}"]` : ''}${d.value ? `[data-value="${d.value}"]` : ''}${d.d ? `[data-d="${d.d}"]` : ''}`);
+  box.innerHTML = html;
+  if (again) box.querySelector(again)?.focus({ preventScroll: true });
+  return true; }
+
+function render() {
+  const phase = session && S ? S.phase : 'home';
+  if (S && $('players').open) put('players', playersDialog());
+  if (session && !S) { put('head', ''); put('main', '<p class="soft">Connecting…</p>'); put('foot', ''); return; }
+  const stage = phase + (S?.round ?? '') + (S?.themes?.[0].title ?? '');
+  const newStage = stage !== ui.stage;
+  if (newStage) { ui.stage = stage; ui.peek = false; ui.ballot = null; ui.sel = null; ui.clueId = null; if (phase === 'clue') ui.drafts = {}; if (phase === 'predict') ui.pred = S.prediction.slice(); }
+  if (newStage && phase === 'debate') ui.sel = S.mine.length === 1 ? S.mine[0].id : null;
+
+  Effects.before(S, render);
+  tune();
+
+  // The city drops away as the rounds go by, and comes back if the last cable snaps.
+  $('sky').classList.toggle('ground', phase === 'home' || phase === 'lobby'); // their title has a moon of its own
+  $('sky').style.setProperty('--up', phase === 'home' || phase === 'lobby' || (phase === 'over' && !S.won) ? 0 : (S.round - 1) / (S.totalRounds - 1));
+  put('head', S && phase !== 'lobby' ? `<span class="headleft"><button class="players-btn" data-act="players">Players</button>${muteBtn('music', musicOn())}${muteBtn('sound', soundOn())}</span><span class="round" role="img" aria-label="Round ${S.round} of ${S.totalRounds}"><span class="word">Round </span>${S.round}/${S.totalRounds}</span><span id="timer"></span>${cables()}` : '');
+  const view = screens[phase]();
+  if (put('main', view.main)) {
+    for (const input of document.querySelectorAll('[data-clue]')) input.value = ui.drafts[input.dataset.clue] ?? S.mine.find(c => c.id === input.dataset.clue)?.draft ?? '';
+    if (phase === 'home') { $('name').value = ui.name; if ($('code')) $('code').value = ui.code; }
+  }
+  put('foot', view.foot);
+  if (newStage) { scrollTo(0, 0); ui.cab = null; }
+  // The reveal starts at the bottom of the tower and follows the elevator up.
+  if (phase === 'reveal' && (newStage || ui.flipped !== S.flipped)) document.querySelector('.up, .now')?.scrollIntoView({ block: 'center' });
+  placeCab();
+  Effects.after(session ? S : null);
+  ui.flipped = S?.flipped;
+  clock();
+  if (phase === 'lobby' && !link) { link = { link: location.href }; fetch('/api/link?room=' + S.code).then(r => r.json()).then(j => { if (j.link) { link = j; render(); } }).catch(() => { link = null; }); }
+}
+const playersDialog = () => `<h2 id="players-title">Players</h2><p>Room ${S.code}. New arrivals join at the next round.</p><ul>${S.players.map(playerRow).join('')}</ul>
+  <p><button class="primary" data-act="closePlayers">Close</button></p><p class="center"><button class="link" data-act="leave">Leave game</button></p>`;
+function clock() {
+  const t = $('timer'); if (!t) return;
+  if (!endsAt || !S || S.phase === 'reveal') { t.textContent = ''; return; }
+  const s = Math.max(0, Math.ceil((endsAt - Date.now()) / 1000));
+  t.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+  t.classList.toggle('low', s <= 10);
+  Effects.countdown(s, t);
+}
+setInterval(clock, 250);
+addEventListener('resize', placeCab);
+document.fonts?.addEventListener?.('loadingdone', placeCab);
+
+// ---------- input ----------
+function take(code, seat) {
+  session = { code, token: seat.token };
+  seats.remember(code, seat); setUrl(code);
+  S = null; link = null; render(); connect();
+}
+const typedCode = () => (ui.invite || ui.code).trim().toUpperCase();
+async function enter(path) {
+  const name = ui.name.trim(), code = typedCode();
+  if (!name) { toast('Enter your name.'); return $('name').focus(); }
+  if (path === '/api/join' && code.length !== 4) { toast('Enter the four-letter room code.'); return $('code').focus(); }
+  try { const seat = await post(path, { name, code, look: ui.look }); take(seat.code, { token: seat.token, name }); }
+  catch (e) { toast(e instanceof TypeError ? 'Can’t reach the game. Check your Wi-Fi.' : e.message); }
+}
+// Browsers hide the clipboard on plain http:// Wi-Fi addresses, so phones need the older way.
+async function copyText(text) {
+  if (navigator.clipboard) return navigator.clipboard.writeText(text);
+  const field = Object.assign(document.createElement('textarea'), { value: text, readOnly: true });
+  field.style.cssText = 'position:fixed;opacity:0';
+  document.body.append(field); field.select();
+  const ok = document.execCommand('copy'); field.remove();
+  if (!ok) throw new Error();
+}
+function savePrediction(lock = false) { render(); return act('predict', { order: ui.pred, lock }); }
+const swap = (a, i, j) => { [a[i], a[j]] = [a[j], a[i]]; };
+
+const actions = {
+  join: () => enter('/api/join'),
+  create: () => enter('/api/create'),
+  leave: async () => { await act('leave'); leave(); },
+  look: d => { ui.look = { ...ui.look, [d.key]: d.value }; render(); },
+  surprise: () => { ui.look = Avatar.randomLook(); render(); },
+  openJoin: () => { ui.joining = true; render(); $('code').focus(); },
+  notInvited: () => { ui.invite = ''; setUrl(''); render(); },
+  return: () => { const code = typedCode(), seat = seats.device(code); if (seat) take(code, seat); },
+  addBot: () => act('addBot'),
+  removeBot: () => act('removeBot'),
+  players: () => { put('players', playersDialog()); $('players').showModal(); },
+  closePlayers: () => $('players').close(),
+  copy: () => copyText(link.link).then(() => toast('Invitation copied.'), () => toast(link.link)),
+  share: () => navigator.share({ title: 'Going Up', text: `Join my Going Up game. Room code: ${S.code}`, url: link.link }).catch(() => {}),
+  kick: d => act('kick', { playerId: d.id }),
+  start: () => act('start'),
+  newTheme: () => act('newTheme'),
+  skip: () => act('skip', { phase: S.phase }),
+  clue: async d => {
+    const input = $('clue-' + d.id), typing = document.activeElement === input;
+    if (!await act('clue', { cardId: d.id, text: input.value })) return;
+    // Move on to the next clue, keeping the keyboard up if it was sent from the keyboard.
+    ui.clueId = S.mine.find(c => c.id !== d.id && !c.submitted)?.id ?? null; render();
+    if (typing && ui.clueId) $('clue-' + ui.clueId)?.focus();
+  },
+  pickClue: d => { ui.clueId = d.id; render(); },
+  edit: async d => { if (await act('editClue', { cardId: d.id })) { ui.clueId = d.id; render(); } },
+  place: d => { ui.pred.push(d.id); savePrediction(); },
+  unplace: d => { ui.pred = ui.pred.filter(x => x !== d.id); savePrediction(); },
+  predMove: d => { swap(ui.pred, +d.i, +d.i + +d.d); savePrediction(); },
+  lock: () => savePrediction(true),
+  spot: d => {
+    const c = S.cards[d.i];
+    // With a clue already picked up, tapping any spot moves it there, except another of your own clues.
+    if (ui.sel === c.id) { ui.sel = null; return render(); }
+    if (c.mine || (c.movable && !ui.sel)) { ui.sel = c.id; return render(); }
+    if (!ui.sel) return toast(S.mine.length ? 'Tap one of your own clues first.' : 'Only its owner can move that clue.');
+    act('move', { cardId: ui.sel, to: +d.i });
+  },
+  nudge: d => act('move', { cardId: ui.sel, to: +d.i + +d.d }),
+  mute: d => setSound({ [d.value]: !(d.value === 'music' ? musicOn() : soundOn()) }),
+  peek: () => { ui.peek = !ui.peek; render(); },
+  ready: d => act('ready', { on: !!d.on }),
+  flip: d => act('flip', { index: +d.i }),
+  next: () => act('next'),
+  again: () => act('again'),
+  ballot: d => { ui.ballot = ui.ballot === +d.id ? 0 : +d.id; render(); },
+  vote: d => act('vote', { clueId: d.id }),
+  countVotes: () => act('countVotes'),
+};
+document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (b && !b.disabled) actions[b.dataset.act](b.dataset); });
+document.addEventListener('change', e => { const own = e.target.dataset.sound; if (own) return setSound({ [own]: e.target.value === 'true' }); const k = e.target.dataset.set; if (k) act('settings', { [k]: ['twists', 'predictions'].includes(k) ? e.target.value === 'true' : e.target.value }); });
+let draftTimer;
+document.addEventListener('input', e => {
+  if (e.target.id === 'name') ui.name = e.target.value;
+  if (e.target.id === 'code') { ui.code = e.target.value.toUpperCase(); render(); }
+  const id = e.target.dataset.clue; if (!id) return;
+  const text = ui.drafts[id] = e.target.value;
+  clearTimeout(draftTimer); draftTimer = setTimeout(() => S?.phase === 'clue' && post('/api/act', { token: session.token, type: 'draft', cardId: id, text }).catch(() => {}), 400);
+});
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  if (e.target.dataset.clue) actions.clue({ id: e.target.dataset.clue });
+  else if (e.target.id === 'code' || (e.target.id === 'name' && ui.invite)) actions.join();
+});
+
+render();
+if (session) connect();
+// An old invitation should say so straight away, not after someone has picked a face.
+else if (ui.invite) fetch('/api/link?room=' + ui.invite).then(r => { if (r.status === 404) { ui.code = ''; actions.notInvited(); toast('That room has closed.'); } }).catch(() => {});
+</script>
+</body>
+</html>

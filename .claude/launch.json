@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "going-up", "runtimeExecutable": "node", "runtimeArgs": ["server.js", "--local"], "port": 3000 }
+  ]
+}
