@@ -306,6 +306,7 @@
 <div id="toast" role="status" aria-live="polite"></div>
 <dialog id="players" aria-labelledby="players-title"></dialog>
 <div id="doors" aria-hidden="true"></div>
+<script src="/net.js"></script>
 <script src="/avatar.js"></script>
 <script src="/sound.js"></script>
 <script src="/effects.js"></script>
@@ -324,7 +325,7 @@ const urlCode = (new URLSearchParams(location.search).get('room') ?? '').toUpper
 const setUrl = code => history.replaceState(null, '', code ? '/?room=' + code : '/');
 
 let session = seats.tab(urlCode) ? { code: urlCode, token: seats.tab(urlCode) } : null;
-let S = null, stream = null, endsAt = null, link = null;
+let S = null, endsAt = null, link = null;
 const ui = { name: '', code: '', invite: session ? '' : urlCode, joining: false, look: Avatar.randomLook(), drafts: {}, pred: null, predKey: '', sel: null, peek: false, stage: '' };
 
 // ---------- sound ----------
@@ -350,46 +351,29 @@ const ICONS = {
 const muteBtn = (kind, on) => `<button class="mute" data-act="mute" data-value="${kind}" aria-pressed="${on}" aria-label="${kind === 'music' ? 'Music' : 'Sound effects'} on this phone"><svg aria-hidden="true" width="24" height="22" viewBox="0 0 24 22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${ICONS[kind]}${on ? '' : '<path d="M3 2l18 18" stroke="var(--bg)" stroke-width="6.5"/><path d="M3 2l18 18"/>'}</svg></button>`;
 
 // ---------- talking to the server ----------
-async function post(path, body) {
-  const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  const j = await r.json();
-  if (!r.ok) throw new Error(j.error || 'Something went wrong.');
-  return j;
-}
+const problem = e => e instanceof TypeError ? `Can’t reach the game. Check your ${Net.HOME ? 'Wi-Fi' : 'connection'}.` : e.message;
 async function act(type, extra = {}) {
-  try { await post('/api/act', { token: session.token, type, ...extra }); return true; }
-  catch (e) { toast(e instanceof TypeError ? 'Can’t reach the game. Check your Wi-Fi.' : e.message); return false; }
+  try { await Net.ask('act', { token: session.token, type, ...extra }); return true; }
+  catch (e) { toast(problem(e)); return false; }
 }
 function leave(msg) {
-  stream?.close(); stream = null;
+  Net.stand();
   if (session) seats.forget(session.code, session.token);
   session = null; S = null; endsAt = null; ui.invite = ''; ui.stage = '';
   if ($('players').open) $('players').close();
   setUrl(''); render(); if (msg) toast(msg);
 }
 function connect() {
-  stream?.close();
-  const es = stream = new EventSource('/api/stream?token=' + encodeURIComponent(session.token));
-  es.onmessage = e => {
-    if (es !== stream) return;
-    const next = JSON.parse(e.data);
-    if (next.gone) return leave('You’re no longer in that room.');
-    S = next;
-    endsAt = S.remaining === null ? null : Date.now() + S.remaining;
-    render();
-  };
-  // A closed stream can just mean a page reload or a Wi-Fi blip, so only leave if the server says the seat is gone.
-  es.onerror = () => { if (es === stream && es.readyState === EventSource.CLOSED) setTimeout(() => es === stream && recheck(), 1000); };
+  Net.sit(session.token, {
+    onView(view) {
+      S = view;
+      endsAt = S.remaining === null ? null : Date.now() + S.remaining;
+      render();
+    },
+    onEnd: leave,
+    onTrouble: () => toast('Connection lost. Trying to get you back in…'),
+  });
 }
-async function recheck() {
-  let r;
-  try { r = await fetch('/api/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: session.token }) }); } catch {}
-  if (!session) return;
-  if (r?.status === 404) return leave('That game has ended.');
-  if (r?.ok) connect(); else setTimeout(recheck, 2000);
-}
-// Phones drop the connection when they lock, so reconnect as soon as they wake.
-document.addEventListener('visibilitychange', () => { if (!document.hidden && session && stream?.readyState !== EventSource.OPEN) connect(); });
 
 let toastTimer;
 function toast(msg) { $('toast').textContent = msg; $('toast').classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').classList.remove('on'), 3200); }
@@ -514,7 +498,7 @@ const screens = {
       <div class="field"><span>Bots for testing</span><div class="stepper"><button data-act="removeBot" aria-label="Remove a bot" ${bots ? '' : 'disabled'}>−</button><span aria-live="polite">${bots}</span><button data-act="addBot" aria-label="Add a bot" ${S.players.length < 10 ? '' : 'disabled'}>+</button></div></div>` : '';
     const invite = link?.local
       ? `<p>Room code</p><div class="bigcode">${S.code}</div><p class="soft">Phones can’t reach this room, because the game is running for this computer only. Start it with <b>npm start</b> to invite people, or add bots below.</p>`
-      : `<div class="qr"><img src="/qr.svg?room=${S.code}" alt="QR code to join this room"><div><span>Room code</span><div class="bigcode">${S.code}</div><div class="small soft break">Scan with a phone on the same Wi-Fi, or open ${esc(link ? new URL(link.link).host : '')}</div></div></div>
+      : `<div class="qr"><img src="/qr.svg?room=${S.code}" alt="QR code to join this room"><div><span>Room code</span><div class="bigcode">${S.code}</div><div class="small soft break">${Net.HOME ? 'Scan with a phone on the same Wi-Fi, or open' : 'Scan to join, or type the code at'} ${esc(link ? new URL(link.link).host : '').replace(/-/g, '&#8209;').replace('.', '.<wbr>')}</div></div></div>
         <div class="invite">${navigator.share ? '<button class="link" data-act="share">Share invitation</button>' : ''}<button class="link" data-act="copy">Copy invitation link</button></div>`;
     return {
       main: `${skyline(true)}${howto()}${invite}
@@ -761,6 +745,7 @@ function render() {
   Effects.after(session ? S : null);
   ui.flipped = S?.flipped;
   clock();
+  if (phase === 'lobby' && !link && !Net.HOME) { link = { link: `${location.origin}/?room=${S.code}` }; return render(); }
   if (phase === 'lobby' && !link) { link = { link: location.href }; fetch('/api/link?room=' + S.code).then(r => r.json()).then(j => { if (j.link) { link = j; render(); } }).catch(() => { link = null; }); }
 }
 const playersDialog = () => `<h2 id="players-title">Players</h2><p>Room ${S.code}. New arrivals join at the next round.</p><ul>${S.players.map(playerRow).join('')}</ul>
@@ -787,9 +772,9 @@ const typedCode = () => (ui.invite || ui.code).trim().toUpperCase();
 async function enter(path) {
   const name = ui.name.trim(), code = typedCode();
   if (!name) { toast('Enter your name.'); return $('name').focus(); }
-  if (path === '/api/join' && code.length !== 4) { toast('Enter the four-letter room code.'); return $('code').focus(); }
-  try { const seat = await post(path, { name, code, look: ui.look }); take(seat.code, { token: seat.token, name }); }
-  catch (e) { toast(e instanceof TypeError ? 'Can’t reach the game. Check your Wi-Fi.' : e.message); }
+  if (path === 'join' && code.length !== 4) { toast('Enter the four-letter room code.'); return $('code').focus(); }
+  try { const seat = await Net.ask(path, { name, code, look: ui.look }); take(seat.code, { token: seat.token, name }); }
+  catch (e) { toast(problem(e)); }
 }
 // Browsers hide the clipboard on plain http:// Wi-Fi addresses, so phones need the older way.
 async function copyText(text) {
@@ -804,8 +789,8 @@ function savePrediction(lock = false) { render(); return act('predict', { order:
 const swap = (a, i, j) => { [a[i], a[j]] = [a[j], a[i]]; };
 
 const actions = {
-  join: () => enter('/api/join'),
-  create: () => enter('/api/create'),
+  join: () => enter('join'),
+  create: () => enter('create'),
   leave: async () => { await act('leave'); leave(); },
   look: d => { ui.look = { ...ui.look, [d.key]: d.value }; render(); },
   surprise: () => { ui.look = Avatar.randomLook(); render(); },
@@ -862,7 +847,7 @@ document.addEventListener('input', e => {
   if (e.target.id === 'code') { ui.code = e.target.value.toUpperCase(); render(); }
   const id = e.target.dataset.clue; if (!id) return;
   const text = ui.drafts[id] = e.target.value;
-  clearTimeout(draftTimer); draftTimer = setTimeout(() => S?.phase === 'clue' && post('/api/act', { token: session.token, type: 'draft', cardId: id, text }).catch(() => {}), 400);
+  clearTimeout(draftTimer); draftTimer = setTimeout(() => S?.phase === 'clue' && Net.ask('act', { token: session.token, type: 'draft', cardId: id, text }).catch(() => {}), 400);
 });
 document.addEventListener('keydown', e => {
   if (e.key !== 'Enter') return;
@@ -873,7 +858,7 @@ document.addEventListener('keydown', e => {
 render();
 if (session) connect();
 // An old invitation should say so straight away, not after someone has picked a face.
-else if (ui.invite) fetch('/api/link?room=' + ui.invite).then(r => { if (r.status === 404) { ui.code = ''; actions.notInvited(); toast('That room has closed.'); } }).catch(() => {});
+else if (ui.invite) Net.ask('room', { code: ui.invite }).catch(e => { if (e.status === 404) { ui.code = ''; actions.notInvited(); toast('That room has closed.'); } });
 </script>
 </body>
 </html>

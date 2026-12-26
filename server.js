@@ -1,15 +1,15 @@
+// The home server: runs the game on this computer for phones on the same Wi-Fi. Online, cloud/worker.js does this job.
 const http = require('http');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const crypto = require('crypto');
-const { Room } = require('./game');
+const { Hub } = require('./hub');
 const qr = require('./qr');
 
 const PORT = Number(process.env.PORT) || 3000;
 const LOCAL_ONLY = process.argv.includes('--local');
-const rooms = new Map();    // code -> { room, streams: Map(playerId -> Set(res)), touched }
-const sessions = new Map(); // token -> { code, id }
+const hub = new Hub();
+const streams = new Set(); // open connections, one per phone
 
 // The address other phones on the Wi-Fi can reach.
 function lanAddress() {
@@ -45,33 +45,9 @@ function readJson(req) {
   });
 }
 
-function broadcast(entry) {
-  for (const [id, set] of entry.streams) {
-    if (!set.size) continue;
-    const msg = `data: ${JSON.stringify(entry.room.seated(id) ? entry.room.view(id) : { gone: true })}\n\n`;
-    for (const res of set) res.write(msg);
-  }
-}
-
-function newSession(code, id) {
-  const token = crypto.randomBytes(16).toString('hex');
-  sessions.set(token, { code, id });
-  return { token, code };
-}
-function newCode() {
-  const letters = 'ABCDEFGHJKLMNPRSTUVWXYZ';
-  let code;
-  do code = Array.from({ length: 4 }, () => letters[crypto.randomInt(letters.length)]).join(''); while (rooms.has(code));
-  return code;
-}
-function find(token) {
-  const s = sessions.get(token);
-  const entry = s && rooms.get(s.code);
-  return entry && entry.room.seated(s.id) ? { entry, id: s.id } : null;
-}
-
 const files = {
   '/': ['index.html', 'text/html; charset=utf-8'],
+  '/net.js': ['net.js', 'text/javascript; charset=utf-8'],
   '/avatar.js': ['avatar.js', 'text/javascript; charset=utf-8'],
   '/sound.js': ['sound.js', 'text/javascript; charset=utf-8'],
   '/effects.js': ['effects.js', 'text/javascript; charset=utf-8'],
@@ -83,67 +59,33 @@ async function handle(req, res) {
 
   if (req.method === 'GET' && Object.hasOwn(files, url.pathname)) {
     const [file, type] = files[url.pathname];
-    return send(res, 200, fs.readFileSync(path.join(__dirname, 'public', file)), type);
+    let content = fs.readFileSync(path.join(__dirname, 'public', file));
+    if (file === 'index.html') content = String(content).replace('<html', '<html data-home'); // see public/net.js
+    return send(res, 200, content, type);
   }
 
   if (route === 'GET /qr.svg' || route === 'GET /api/link') {
     const code = String(url.searchParams.get('room') ?? '').toUpperCase();
-    if (!rooms.has(code)) return send(res, 404, { error: 'No such room.' });
+    if (!hub.rooms.has(code)) return send(res, 404, { error: 'No such room.' });
     const link = joinUrl(req, code);
     return route === 'GET /qr.svg' ? send(res, 200, qr.svg(link), 'image/svg+xml') : send(res, 200, { link, local: LOCAL_ONLY });
   }
 
   if (route === 'GET /api/stream') {
-    const hit = find(url.searchParams.get('token'));
-    if (!hit) return send(res, 404, { error: 'That game has ended.' });
-    const { entry, id } = hit;
-    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
-    if (!entry.streams.has(id)) entry.streams.set(id, new Set());
-    const set = entry.streams.get(id);
-    set.add(res);
-    entry.room.setOnline(id, true);
-    broadcast(entry);
-    req.on('close', () => {
-      set.delete(res);
-      if (!set.size) { entry.room.setOnline(id, false); broadcast(entry); }
+    const stop = hub.watch(url.searchParams.get('token'), view => {
+      if (!res.headersSent) res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', Connection: 'keep-alive' });
+      res.write(`data: ${JSON.stringify(view)}\n\n`);
     });
+    if (!stop) return send(res, 404, { error: 'That game has ended.' });
+    streams.add(res);
+    req.on('close', () => { streams.delete(res); stop(); });
     return;
   }
 
-  if (route === 'POST /api/create') {
-    const { name, look } = await readJson(req);
-    const code = newCode();
-    const room = new Room(code);
-    const p = room.join(name, look);
-    rooms.set(code, { room, streams: new Map(), touched: Date.now() });
-    return send(res, 200, newSession(code, p.id));
-  }
-
-  if (route === 'POST /api/join') {
-    const body = await readJson(req);
-    const code = String(body.code ?? '').trim().toUpperCase();
-    const entry = rooms.get(code);
-    if (!entry) return send(res, 404, { error: 'No room with that code.' });
-    const p = entry.room.join(body.name, body.look);
-    broadcast(entry);
-    return send(res, 200, newSession(code, p.id));
-  }
-
-  if (route === 'POST /api/check') {
-    const { token } = await readJson(req);
-    return find(token) ? send(res, 200, { ok: true }) : send(res, 404, { error: 'That game has ended.' });
-  }
-
-  if (route === 'POST /api/act') {
-    const body = await readJson(req);
-    const hit = find(body.token);
-    if (!hit) return send(res, 404, { error: 'That game has ended.' });
-    hit.entry.touched = Date.now();
-    hit.entry.room.act(hit.id, body);
-    const moved = hit.entry.room.tick();
-    if (moved || body.type !== 'draft') broadcast(hit.entry); // drafts are private, so no need to tell anyone
-    if (!hit.entry.room.humans().length) rooms.delete(hit.entry.room.code); // the last person left
-    return send(res, 200, { ok: true });
+  const action = route.match(/^POST \/api\/(create|join|room|check|act)$/)?.[1];
+  if (action) {
+    const { status, body } = hub.answer(action, await readJson(req));
+    return send(res, status, body);
   }
 
   return send(res, 404, { error: 'Not found.' });
@@ -153,17 +95,8 @@ const server = http.createServer((req, res) => {
   handle(req, res).catch(err => { if (!res.headersSent) send(res, 400, { error: err.message }); else res.end(); });
 });
 
-setInterval(() => {
-  for (const [code, entry] of rooms) {
-    if (entry.room.tick()) broadcast(entry);
-    if (Date.now() - entry.touched > 3 * 3600e3) {
-      for (const set of entry.streams.values()) for (const r of set) r.end();
-      rooms.delete(code);
-      for (const [t, s] of sessions) if (s.code === code) sessions.delete(t);
-    }
-  }
-}, 500);
-setInterval(() => { for (const e of rooms.values()) for (const set of e.streams.values()) for (const r of set) r.write(': ping\n\n'); }, 15000);
+setInterval(() => hub.tick(), 500);
+setInterval(() => { for (const res of streams) res.write(': ping\n\n'); }, 15000);
 
 server.on('error', e => {
   console.error(e.code === 'EADDRINUSE' ? `Port ${PORT} is already in use. Is the game already running?` : e);

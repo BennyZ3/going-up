@@ -6,6 +6,11 @@
   "type": "commonjs",
   "scripts": {
     "start": "node server.js",
-    "test": "node --test"
+    "test": "node --test test/*.test.js",
+    "dev:cloud": "wrangler dev -c cloud/wrangler.jsonc",
+    "deploy": "npm test && wrangler deploy -c cloud/wrangler.jsonc"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
   }
 }

@@ -3,7 +3,12 @@
 An in-person party game for 4 to 10 players. Everyone gets a secret floor from 1 to 100 and writes a clue
 that fits it on the theme's scale. Then the group debates and stacks the clues into a tower, lowest at the bottom.
 
-## Play
+## Play online
+
+Open <https://going-up.bennyz3.workers.dev>, start a room, and share the QR code, the link or the four-letter code.
+Phones can join from anywhere, on any connection. A room closes three hours after anyone last did something in it.
+
+## Play at home, without the internet
 
 1. Run `npm start` on a computer (needs Node.js, nothing to install).
 2. If Windows asks, allow Node.js on **private** networks so phones can connect.
@@ -11,6 +16,19 @@ that fits it on the theme's scale. Then the group debates and stacks the clues i
 4. Everyone else scans the QR code in the lobby, picks a name and a face, and taps Ready up.
 
 A phone that refreshes or locks keeps its seat. If its tab was closed, scanning again offers "Return as ...".
+
+## Publish changes, on Cloudflare
+
+```sh
+npm install
+npx wrangler login
+npm run deploy
+```
+
+`npm run deploy` runs the checks first. `npm run dev:cloud` runs the same thing on this computer. Everything fits
+Cloudflare's free plan: all rooms live in one Durable Object (`cloud/worker.js`), each phone holds one connection, and
+rooms that changed are saved every five seconds, so a game carries on after an update. If the free daily allowance
+ever runs out, the game pauses until midnight UTC and costs nothing.
 
 ## Testing alone
 
@@ -38,10 +56,12 @@ You can also open several tabs, each as a different player. Browsers allow about
 
 - `themes.js`: the themes, what each end of the scale means, and which twists suit them
 - `game.js`: twists (`MODS`, and `CLASHES` for pairs that can't meet), timers (`TIMES`), lives (`livesFor`) and scoring
+- `hub.js`: the rooms and who is in them, shared by the home server (`server.js`) and Cloudflare (`cloud/worker.js`)
 - `awards.js`: the end-of-game awards and who qualifies for them
 - `bots.js`: bot names and clues (how they play is in `botTick` in `game.js`)
 - `public/avatar.js`: the faces, ported from Court of Words
 - `public/index.html`: everything on the phone screen
+- `public/net.js`: how the page talks to either server, and gets back in after losing its connection
 - `public/sound.js`: the sounds and the elevator music, all made in code
 - `public/effects.js`: which sound and animation goes with each thing that happens
 - `npm test`: checks the rules
