@@ -7,7 +7,7 @@ const { awardsFor, blank } = require('./awards');
 const MAX_PLAYERS = 10;
 const MIN_PLAYERS = 3; // designed for 4+, but 3 is handy for a quick try-out
 const AWAY_GRACE = 15000; // a phone that locks briefly is not treated as gone
-const FLIP_TIME = 12000;
+const FLIP_TIME = 5000; // then a floor reveals itself
 
 const TIMES = {
   normal: { clue: 60, predict: 60, debate: 120 },
@@ -128,7 +128,7 @@ class Room {
     this.deals = 0;
     this.nextId = 1;
     this.hostId = null;
-    this.settings = { each: 'auto', timer: 'normal', twists: true, predictions: false, rounds: 5 };
+    this.settings = { each: 'auto', timer: 'normal', twists: true, predictions: false, rounds: 5, cables: 'auto' };
     this.usedThemes = new Set();
     this.toLobby();
   }
@@ -273,7 +273,7 @@ class Room {
     if (here.some(p => !p.online)) throw new Error('Someone is offline. Wait for them, or remove them.');
     if (here.some(p => !this.isDone(p.id))) throw new Error('Not everyone is ready yet.');
     this.toLobby();
-    this.maxLives = livesFor(here.length * this.eachFor(here.length), this.settings.rounds);
+    this.maxLives = Number(this.settings.cables) || this.autoCables(here.length);
     this.lives = this.maxLives;
     this.startRound();
   }
@@ -369,6 +369,8 @@ class Room {
     this.flipped = 0;
     this.flips = [];
     this.lastFlip = null;
+    this.snapped = 0; // cables lost this round
+    this.fixed = false; // whether the clues out of place have been taken out
     this.deadline = this.now() + FLIP_TIME;
     this.botFlipAt = this.now() + 1800;
   }
@@ -377,18 +379,37 @@ class Room {
   missesIn(order) { return this.judge(order).filter(v => v === 'miss').length; }
   snapsIn(order) { return Math.min(MAX_SNAPS, this.missesIn(order)); }
 
-  flipNext() {
-    // Each new floor can show that an earlier one was the one out of place, so everything so far is judged again.
-    const before = this.flips, seen = this.order.slice(0, this.flipped + 1);
-    this.flips = this.judge(seen);
-    const snapped = this.snapsIn(seen) > this.snapsIn(this.order.slice(0, this.flipped));
-    const turned = to => before.flatMap((v, i) => ((v === 'miss') !== (this.flips[i] === 'miss') && (this.flips[i] === 'miss') === to ? [i] : []));
-    this.lastFlip = { snapped, blamed: turned(true), cleared: turned(false) };
-    if (snapped) this.lives = Math.max(0, this.lives - 1);
+  // Snaps as many of these cables as there still are, and returns how many that was.
+  snap(cables) {
+    const lost = Math.min(cables, this.lives);
+    this.lives -= lost;
+    this.snapped += lost;
     if (this.lives === 1) this.brink ??= this.round;
+    return lost;
+  }
+
+  autoCables(players) { return livesFor(players * this.eachFor(players), this.settings.rounds); }
+
+  // While floors are being revealed, each is only compared with the one before it. What was really out of place
+  // comes at the end. That is never fewer clues than the drops seen here, so no cable is snapped too early.
+  flipNext() {
+    const [number, last] = [this.flipped, this.flipped - 1].map(i => this.card(this.order[i])?.number ?? -Infinity);
+    const verdict = number > last ? 'ok' : number >= last - this.margin ? 'near' : 'miss';
+    this.flips.push(verdict);
+    this.lastFlip = { snapped: verdict === 'miss' && this.drops() <= MAX_SNAPS && this.snap(1) > 0 };
     this.botFlipAt = this.now() + 1300;
     this.flipped++;
-    this.deadline = this.now() + (this.flipped === this.order.length ? 3500 : FLIP_TIME);
+    this.deadline = this.now() + (this.flipped < this.order.length ? FLIP_TIME : this.missesIn(this.order) ? 2500 : 3500);
+  }
+  drops() { return this.flips.filter(v => v === 'miss').length; }
+
+  // Once every floor is known, take out the fewest clues that leave the rest in order. See effects.js for the timing.
+  takeOut() {
+    const more = this.snap(this.snapsIn(this.order) - Math.min(MAX_SNAPS, this.drops()));
+    this.fixed = true;
+    this.flips = this.judge(this.order);
+    this.lastFlip = { snapped: more > 0, more };
+    this.deadline = this.now() + 4500 + Math.min(3500, 700 * this.drops());
   }
 
   endRound() {
@@ -396,8 +417,9 @@ class Room {
     numberOf.count = this.cards.length;
     const truth = [...this.order].sort((a, b) => numberOf(a) - numberOf(b));
     const group = accuracy(this.order, numberOf);
+    this.flips = this.judge(this.order);
     const flawless = this.flips.every(v => v === 'ok');
-    const misses = this.missesIn(this.order), snapped = this.snapsIn(this.order); // clues out of place, and the cables they cost
+    const misses = this.missesIn(this.order), { snapped } = this; // clues out of place, and the cables they cost
     const gained = flawless && this.lives > 0 && this.lives < this.maxLives;
     if (gained) this.lives++;
 
@@ -498,7 +520,7 @@ class Room {
 
   advance() {
     ({ clue: () => this.closeClues(), predict: () => this.toDebate(), debate: () => this.toReveal(),
-      reveal: () => (this.flipped < this.order.length ? this.flipNext() : this.endRound()) })[this.phase]?.();
+      reveal: () => (this.flipped < this.order.length ? this.flipNext() : this.missesIn(this.order) && !this.fixed ? this.takeOut() : this.endRound()) })[this.phase]?.();
   }
 
   // ---------- bots ----------
@@ -601,6 +623,8 @@ class Room {
         if (['auto', '1', '2'].includes(a.each)) this.settings.each = a.each;
         if (Object.hasOwn(TIMES, a.timer)) this.settings.timer = a.timer;
         if (Object.hasOwn(ROUND_TYPES, a.rounds)) this.settings.rounds = Number(a.rounds);
+        if (a.cables === 'auto' || /^([1-9]|10)$/.test(a.cables)) this.settings.cables = a.cables === 'auto' ? 'auto' : Number(a.cables);
+        if (this.settings.cables > this.settings.rounds) this.settings.cables = this.settings.rounds; // never more than one a round
         for (const k of ['twists', 'predictions']) if (typeof a[k] === 'boolean') this.settings[k] = a[k];
         return;
       }
@@ -704,7 +728,7 @@ class Room {
       you: { id, name: name(id), host: id === this.hostId, playing: this.cards.some(c => c.owner === id) },
       players: this.players.filter(p => !p.left).map(p => ({ id: p.id, name: p.name, look: p.look, bot: p.bot, online: p.online, host: p.id === this.hostId,
         playing: this.cards.some(c => c.owner === p.id), done: this.isDone(p.id) })),
-      settings: this.settings, minPlayers: MIN_PLAYERS, lives: this.lives, maxLives: this.maxLives,
+      settings: this.settings, autoCables: phase === 'lobby' ? this.autoCables(this.players.length) : undefined, minPlayers: MIN_PLAYERS, lives: this.lives, maxLives: this.maxLives,
       remaining: this.deadline ? Math.max(0, this.deadline - this.now()) : null,
     };
     if (phase === 'lobby') return v;
@@ -726,7 +750,7 @@ class Room {
     }
     if (phase === 'debate') v.movesLeft = this.movesLeft;
     if (phase === 'predict') v.prediction = this.predictions[id] ?? [];
-    if (phase === 'reveal' || finished) { v.flipped = this.flipped; v.flips = this.flips; v.lastFlip = this.lastFlip; }
+    if (phase === 'reveal' || finished) { v.flipped = this.flipped; v.flips = this.flips; v.lastFlip = this.lastFlip; v.fixed = this.fixed; }
     if (finished) {
       const r = this.result;
       v.result = { ...r, best: r.best.map(name), beatGroup: r.beatGroup.map(name),

@@ -14,7 +14,7 @@ const Effects = (() => {
     phase: S.phase, deal: S.round + '/' + S.themes?.[0].title, flipped: S.flipped ?? 0, lives: S.lives,
     order: S.phase === 'debate' ? S.cards.map(c => c.id).join() : '', players: S.players.map(p => p.id),
     done: new Set(S.players.filter(p => p.done).map(p => p.id)), ready: new Set((S.cards ?? []).filter(c => c.ready).map(c => c.id)),
-    sent: (S.mine ?? []).filter(c => c.submitted).length, counted: !!S.vote?.closed, final: !!S.vote?.final,
+    sent: (S.mine ?? []).filter(c => c.submitted).length, fixed: !!S.fixed, counted: !!S.vote?.closed, final: !!S.vote?.final,
   };
   const floorTops = () => new Map(all('.building .floor > [data-id]:first-child').map(el => [el.dataset.id, el.getBoundingClientRect().top - el.closest('.building').getBoundingClientRect().bottom]));
 
@@ -45,7 +45,7 @@ const Effects = (() => {
 
   // The floor stays dark, its number spinning, until the elevator gets there.
   function arrive(S, index) {
-    const el = document.querySelector('.window.now'), verdict = S.flips[index], { snapped, blamed = [], cleared = [] } = S.lastFlip ?? {}, wait = calm() ? 0 : index ? RIDE : 200;
+    const el = document.querySelector('.window.now'), verdict = S.flips[index], snapped = S.lastFlip?.snapped, wait = calm() ? 0 : index ? RIDE : 200;
     if (index) Sound.play('ride');
     Sound.play(snapped ? 'snap' : verdict === 'ok' ? 'ding' : 'near', { delay: wait / 1000, step: index });
     if (!el || !wait) return;
@@ -55,12 +55,6 @@ const Effects = (() => {
     move(n, POP, { duration: 320, delay: wait });
     for (const spoiler of [el.querySelector('.miss, .near'), el.querySelector('.face svg'), $('status')]) move(spoiler, [{ opacity: 0 }, { opacity: 1 }], { duration: 120, delay: wait });
     if (snapped) move(document.querySelector('.tower'), SHAKE, { duration: 420, delay: wait });
-    // Earlier floors that turn out to be wrong, or right after all, only change once the elevator has arrived.
-    const floors = all('.building .window').reverse();
-    for (const i of [...blamed, ...cleared]) {
-      move(floors[i], POP, { duration: 420, delay: wait });
-      move(floors[i].querySelector('.miss, .near'), [{ opacity: 0 }, { opacity: 1 }], { duration: 120, delay: wait });
-    }
     const final = n.textContent, from = index ? S.cards[index - 1].number : S.range.min, to = S.cards[index].number, start = Date.now();
     const spin = setInterval(() => {
       const t = Math.min(1, (Date.now() - start) / wait);
@@ -87,13 +81,41 @@ const Effects = (() => {
     }
   }
 
-  let was = null, tops = null, shownDial = '', lastTick = '';
+  // Once every floor is known, the clues out of place slide out of the tower one at a time and the floors above drop down.
+  const lead = 700, pace = out => Math.min(700, 3500 / out); // takeOut in game.js allows for these
+  const SLIDE = 380, DROP = 260;
+  function takeOut(S, heights) {
+    const out = S.flips.flatMap((v, i) => (v === 'miss' ? [i] : [])), step = pace(out.length);
+    const floors = all('.building .floor').reverse(), chips = all('.takenout li'), end = lead + step * out.length;
+    document.querySelector('.takenout').scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' }); // the tower lands at the bottom
+    out.forEach((i, k) => {
+      const delay = lead + step * k, height = heights[i], li = floors[i];
+      Sound.play('move', { delay: delay / 1000 });
+      if (calm() || !height) return;
+      const { paddingTop, paddingBottom, borderBottomWidth } = getComputedStyle(floors.find((_, n) => !out.includes(n)));
+      move(li.firstElementChild, [{ transform: 'none' }, { transform: 'translateX(-10px)', offset: .25 }, { transform: 'translateX(120%)' }], { duration: SLIDE, delay, easing: 'ease-in', fill: 'both' });
+      move(li, [{ height: height + 'px', paddingTop, paddingBottom, borderBottomWidth }, {}], { duration: DROP, delay: delay + SLIDE * .8, easing: 'cubic-bezier(.5, 0, .9, .6)' });
+      move(chips[k], [{ transform: 'translateY(-14px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 220, delay: delay + SLIDE });
+    });
+    floors.filter((_, i) => !out.includes(i)).forEach((li, i) => move(li.firstElementChild, [{ filter: 'none' }, { filter: 'brightness(1.12) saturate(1.8)', offset: .4 }, { filter: 'none' }], { duration: 380, delay: end + 250 + i * 70 }));
+    move(document.querySelector('.late'), [{ opacity: 0 }, { opacity: 1 }], { duration: 160, delay: snapAt(S) });
+    Sound.play('chime', { delay: (end + 250) / 1000 });
+    if (S.lastFlip.more) { Sound.play('snap', { delay: snapAt(S) / 1000 }); move(document.querySelector('.tower'), SHAKE, { duration: 420, delay: snapAt(S) }); }
+  }
+  // Any cables lost on top of those already snapped go when the clue that costs them has dropped out.
+  function snapAt(S) {
+    const out = S.flips.filter(v => v === 'miss').length;
+    return lead + pace(out) * (Math.min(2, out) - 1) + SLIDE;
+  }
+
+  let was = null, tops = null, heights = [], shownDial = '', lastTick = '';
   return {
     RIDE,
     // Before the page is redrawn. Returns the number of cables to show for now, so a snap isn't given away early.
     before(S, redraw) {
+      if (S?.fixed && was && !was.fixed) heights = all('.building .floor').reverse().map(el => el.offsetHeight);
       tops = was && S && was.phase === 'debate' && S.phase === 'debate' ? floorTops() : null;
-      if (was && S?.phase === 'reveal' && S.lives < was.lives && !calm()) { this.lives = was.lives; setTimeout(() => { this.lives = null; redraw(); move(document.querySelector('.cables'), SHAKE, { duration: 400 }); }, S.flipped > 1 ? RIDE : 200); }
+      if (was && S?.phase === 'reveal' && S.lives < was.lives && !calm()) { this.lives = was.lives; setTimeout(() => { this.lives = null; redraw(); move(document.querySelector('.cables'), SHAKE, { duration: 400 }); }, S.fixed ? snapAt(S) : RIDE); }
       else if (S?.phase !== 'reveal') this.lives = null;
     },
     lives: null,
@@ -132,6 +154,8 @@ const Effects = (() => {
       }
 
       if (now.phase === 'reveal' && old?.phase === 'reveal' && now.flipped > old.flipped) arrive(S, now.flipped - 1);
+
+      if (now.phase === 'reveal' && old?.phase === 'reveal' && now.fixed && !old.fixed) takeOut(S, heights);
 
       // Clues sliding to their new floors in the debate, for everyone to see.
       if (tops && !changed && old.order !== now.order) {

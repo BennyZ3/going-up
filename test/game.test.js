@@ -22,6 +22,7 @@ const readyAll = (room, ids) => { for (const id of ids) room.act(id, { type: 're
 const flipAll = (room, clock) => {
   while (room.phase === 'reveal' && room.flipped < room.order.length) room.act(room.card(room.order[room.flipped]).owner, { type: 'flip', index: room.flipped });
   clock.t += 4000; room.tick();
+  if (room.phase === 'reveal') { clock.t += 9000; room.tick(); } // the clues out of place are being taken out
 };
 
 for (const n of [3, 4, 5, 7, 10]) test(`${n} players can win a full game with every kind of twist`, () => {
@@ -671,27 +672,85 @@ test('the clues out of place are the fewest you could take out to leave the rest
   }
 });
 
-test('a round never costs more than two cables, and the reveal says what happened at each floor', () => {
+test('each floor is compared with the one before, then the fewest clues are taken out', () => {
   const { room, ids, clock } = quiet(8);
   const play = numbers => {
-    const lives = room.lives, seen = [];
+    const before = room.lives, seen = [], look = () => room.view(ids[0]);
     sendClues(room); room.toDebate(); room.order = room.cards.map(c => c.id);
     numbers.forEach((n, i) => { room.cards[i].number = n; });
     room.toReveal();
-    for (let i = 0; i < 8; i++) { room.flipNext(); const v = room.view(ids[0]); seen.push({ ...v.lastFlip, lives: v.lives, flips: v.flips }); }
-    clock.t += 10000; room.tick();
-    return { seen, lost: lives - room.lives };
+    for (let i = 0; i < 8; i++) { room.flipNext(); seen.push(before - look().lives); }
+    const live = look().flips.map(v => v[0]).join('');
+    clock.t += 4000; room.tick();
+    const fix = look();
+    if (fix.phase === 'reveal') { clock.t += 9000; room.tick(); }
+    return { seen: seen.join(''), live, fixed: fix.fixed, out: fix.flips.map(v => v[0]).join(''), more: fix.lastFlip.more, lost: before - look().lives };
   };
-  const worst = play([90, 80, 70, 60, 50, 40, 30, 20]);
-  assert.equal(worst.lost, 2); assert.deepEqual(worst.seen.map(s => +s.snapped), [0, 1, 1, 0, 0, 0, 0, 0]);
-  assert.equal(room.result.misses, 7); assert.equal(room.result.snapped, 2);
-  assert.equal(room.closest, null, 'floors out of place are never the closest call');
-
-  room.act(ids[0], { type: 'next' });
-  const one = play([10, 70, 30, 40, 50, 60, 80, 90]);
-  assert.equal(one.lost, 1); assert.deepEqual(one.seen.map(s => +s.snapped), [0, 0, 1, 0, 0, 0, 0, 0]);
-  assert.deepEqual(one.seen[2].flips, ['ok', 'ok', 'miss']);
-  assert.deepEqual(one.seen[3], { snapped: false, blamed: [1], cleared: [2], lives: one.seen[2].lives, flips: ['ok', 'miss', 'ok', 'ok'] });
+  // One clue far too low: one drop on the way up, and one clue to take out.
+  assert.deepEqual(play([10, 70, 30, 40, 50, 60, 80, 90]), { seen: '00111111', live: 'oomooooo', fixed: true, out: 'omoooooo', more: 0, lost: 1 });
   assert.equal(room.closest.gap, 10);
-  assert.deepEqual(room.history.map(h => [h.misses, h.snapped]), [[7, 2], [1, 1]]);
+  room.act(ids[0], { type: 'next' });
+  // One drop, but two clues have to go, so the second cable snaps at the end.
+  assert.deepEqual(play([50, 60, 10, 20, 30, 70, 80, 90]), { seen: '00111111', live: 'oomooooo', fixed: true, out: 'mmoooooo', more: 1, lost: 2 });
+  room.act(ids[0], { type: 'next' }); room.lives = 6;
+  // Backwards: never more than two cables.
+  assert.deepEqual(play([90, 80, 70, 60, 50, 40, 30, 20]), { seen: '01222222', live: 'ommmmmmm', fixed: true, out: 'ommmmmmm', more: 0, lost: 2 });
+  assert.equal(room.closest.gap, 10, 'floors out of place are never the closest call');
+  room.act(ids[0], { type: 'next' }); room.lives = room.maxLives;
+  // Nothing to take out: straight to the result.
+  assert.equal(play([10, 20, 30, 40, 50, 60, 70, 80]).fixed, false);
+  assert.deepEqual(room.history.map(h => [h.misses, h.snapped]), [[1, 1], [2, 2], [7, 2], [0, 0]]);
+});
+
+test('the drops seen on the way up never cost more than the clues taken out', () => {
+  const { room } = quiet(8);
+  for (let i = 0; i < 3000; i++) {
+    room.cards.forEach((c, k) => { c.number = (i * 37 + k * k * 53 + (i >> 3) * k * 11) % 60; });
+    room.order = room.cards.map(c => c.id); room.lives = room.maxLives; room.toReveal();
+    while (room.flipped < 8) room.flipNext();
+    const seen = room.maxLives - room.lives, due = room.snapsIn(room.order);
+    assert.ok(seen <= due);
+    if (due) { room.takeOut(); assert.equal(room.maxLives - room.lives, due); }
+  }
+});
+
+test('a floor reveals itself after a few seconds, unless its owner does it first', () => {
+  const { room, ids, clock } = quiet(5);
+  sendClues(room); arrange(room, truth(room)); readyAll(room, ids);
+  const owner = () => room.card(room.order[room.flipped]).owner;
+  clock.t += 4500; room.tick(); assert.equal(room.flipped, 0);
+  clock.t += 600; room.tick(); assert.equal(room.flipped, 1);
+  clock.t += 2000; room.act(owner(), { type: 'flip', index: 1 }); assert.equal(room.flipped, 2);
+  clock.t += 4500; room.tick(); assert.equal(room.flipped, 2, 'the next floor gets its own full wait');
+  clock.t += 600; room.tick(); assert.equal(room.flipped, 3);
+});
+
+test('the host can choose the number of cables, up to one for each round', () => {
+  const { room, ids } = setup(5);
+  const set = s => { room.act(ids[0], { type: 'settings', ...s }); return room.settings.cables; };
+  assert.equal(room.settings.cables, 'auto'); assert.equal(room.view(ids[0]).autoCables, 3);
+  assert.throws(() => room.act(ids[1], { type: 'settings', cables: '5' }), /Only the host/);
+  assert.equal(set({ cables: '2' }), 2);
+  for (const cables of ['0', '11', '-1', '2.5', 'many', null, {}, ['3', '4']]) assert.equal(set({ cables }), 2);
+  assert.equal(set({ cables: '9' }), 5); // five rounds
+  assert.equal(set({ rounds: '10', cables: '9' }), 9);
+  assert.equal(set({ rounds: '7' }), 7); // a shorter game brings it down too
+  set({ cables: '1' });
+  room.act(ids[0], { type: 'start' });
+  assert.equal(room.lives, 1); assert.equal(room.maxLives, 1);
+});
+
+test('a round cannot snap cables that are not there', () => {
+  const { room, ids, clock } = quiet(5);
+  const play = numbers => {
+    sendClues(room); room.toDebate(); room.order = room.cards.map(c => c.id); room.lives = 1;
+    numbers.forEach((n, i) => { room.cards[i].number = n; });
+    room.toReveal(); while (room.flipped < 5) room.flipNext();
+    clock.t += 4000; room.tick();
+    return room.view(ids[0]);
+  };
+  const v = play([50, 60, 10, 20, 30]); // one drop, two clues to take out
+  assert.equal(v.fixed, true); assert.equal(v.lives, 0); assert.equal(v.lastFlip.more, 0);
+  clock.t += 9000; room.tick();
+  assert.equal(room.phase, 'over'); assert.deepEqual(room.history.map(h => [h.misses, h.snapped]), [[2, 1]]);
 });

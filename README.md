@@ -43,7 +43,9 @@ You can also open several tabs, each as a different player. Browsers allow about
 - Five, seven or ten rounds (a lobby setting) of clue, debate, reveal. The host can turn on **Predictions**, which adds a private guess at the order
   before the debate, plus the awards and accuracy scores that come from it.
 - Lives are elevator cables: number of clues minus 2, and at least 3, plus 2 in a
-  7-round game and 4 in a 10-round game. The cables lost are the fewest clues you would have to take out to
+  7-round game and 4 in a 10-round game. The host can choose a number instead, up to the number of rounds.
+- Each floor reveals itself after 5 seconds, unless its owner does it first, and snaps a cable if it is below the one
+  before. Then the clues out of place are taken out of the tower. In all, the cables lost are the fewest clues you would have to take out to
   leave the rest in order, and never more than 2 a round.
 - Near misses within 3 are forgiven. A flawless order repairs a cable.
 - Groups of 4 or fewer get two numbers each, unless the host changes it.
