@@ -57,6 +57,7 @@ const ROUND_TYPES = {
   10: [[], ['clue'], ['number'], ['clue', 'theme'], ['clue', 'lineup'], ['number', 'theme'], ['clue', 'number', 'lineup'],
     ['clue', 'theme', 'lineup'], ['clue', 'number', 'theme'], ['clue', 'number', 'theme', 'lineup']],
 };
+const MAX_SNAPS = 2; // the most cables one round can cost
 const EXTRA_LIVES = { 5: 0, 7: 2, 10: 4 }; // by simulation, 7 rounds is then about as hard as 5, and 10 is harder
 
 const clean = (s, max) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -75,6 +76,26 @@ function clueError(text, modIds = [], letter) {
 function dropVowels(text) {
   const left = text.normalize('NFD').replace(/[aeiou]\p{M}*/giu, '').normalize('NFC').replace(/\s+/g, ' ').trim();
   return /\p{L}/u.test(left) ? left : text;
+}
+
+// The fewest clues to take out so that the rest run from lowest to highest. Those are the ones out of place.
+// Numbers within the margin of each other may be either way round. When it could be either of two clues, the later one is blamed.
+function judge(numbers, margin) {
+  const memo = new Map();
+  const most = (i, top) => {
+    if (i === numbers.length) return 0;
+    const key = i + ':' + top;
+    if (!memo.has(key)) memo.set(key, Math.max(most(i + 1, top), fits(i, top) ? 1 + most(i + 1, Math.max(top, numbers[i])) : 0));
+    return memo.get(key);
+  };
+  const fits = (i, top) => numbers[i] >= top - margin;
+  let top = -Infinity;
+  return numbers.map((n, i) => {
+    if (!fits(i, top) || 1 + most(i + 1, Math.max(top, n)) < most(i, top)) return 'miss';
+    const verdict = n > top ? 'ok' : 'near';
+    top = Math.max(top, n);
+    return verdict;
+  });
 }
 
 // Share of all pairs placed the right way round. One misplaced card can't wreck the score.
@@ -347,22 +368,25 @@ class Room {
     this.phase = 'reveal';
     this.flipped = 0;
     this.flips = [];
+    this.lastFlip = null;
     this.deadline = this.now() + FLIP_TIME;
     this.botFlipAt = this.now() + 1800;
   }
 
-  verdict(order, i) {
-    const number = this.card(order[i]).number, prev = i ? this.card(order[i - 1]).number : -Infinity;
-    return number > prev ? 'ok' : number >= prev - this.margin ? 'near' : 'miss';
-  }
-  missesIn(order) { return order.filter((_, i) => this.verdict(order, i) === 'miss').length; }
+  judge(order) { return judge(order.map(id => this.card(id).number), this.margin); }
+  missesIn(order) { return this.judge(order).filter(v => v === 'miss').length; }
+  snapsIn(order) { return Math.min(MAX_SNAPS, this.missesIn(order)); }
 
   flipNext() {
-    const verdict = this.verdict(this.order, this.flipped);
-    if (verdict === 'miss') this.lives = Math.max(0, this.lives - 1);
+    // Each new floor can show that an earlier one was the one out of place, so everything so far is judged again.
+    const before = this.flips, seen = this.order.slice(0, this.flipped + 1);
+    this.flips = this.judge(seen);
+    const snapped = this.snapsIn(seen) > this.snapsIn(this.order.slice(0, this.flipped));
+    const turned = to => before.flatMap((v, i) => ((v === 'miss') !== (this.flips[i] === 'miss') && (this.flips[i] === 'miss') === to ? [i] : []));
+    this.lastFlip = { snapped, blamed: turned(true), cleared: turned(false) };
+    if (snapped) this.lives = Math.max(0, this.lives - 1);
     if (this.lives === 1) this.brink ??= this.round;
     this.botFlipAt = this.now() + 1300;
-    this.flips.push(verdict);
     this.flipped++;
     this.deadline = this.now() + (this.flipped === this.order.length ? 3500 : FLIP_TIME);
   }
@@ -373,7 +397,7 @@ class Room {
     const truth = [...this.order].sort((a, b) => numberOf(a) - numberOf(b));
     const group = accuracy(this.order, numberOf);
     const flawless = this.flips.every(v => v === 'ok');
-    const misses = this.flips.filter(v => v === 'miss').length;
+    const misses = this.missesIn(this.order), snapped = this.snapsIn(this.order); // clues out of place, and the cables they cost
     const gained = flawless && this.lives > 0 && this.lives < this.maxLives;
     if (gained) this.lives++;
 
@@ -397,10 +421,10 @@ class Room {
     const clearest = clarity.filter(x => x.off === clarity[0].off);
     for (const id of new Set(clearest.map(x => this.card(x.id).owner))) (this.totals[id] ??= { sum: 0, n: 0, clear: 0 }).clear++;
 
-    this.history.push({ round: this.round, misses, flawless, gained, cards: this.cards.length, themes: this.themes.map(t => t.title), mods: this.mods.map(m => fill(MODS[m].name, this.detail)) });
+    this.history.push({ round: this.round, misses, snapped, flawless, gained, cards: this.cards.length, themes: this.themes.map(t => t.title), mods: this.mods.map(m => fill(MODS[m].name, this.detail)) });
     this.addStats(truth);
     this.result = {
-      truth, group, flawless, misses, gained, scores,
+      truth, group, flawless, misses, snapped, gained, scores,
       best: scores.length ? scores.filter(s => s.score === scores[0].score).map(s => s.id) : [],
       clearest: clearest.map(x => x.id),
       beatGroup: scores.filter(s => s.score > group).map(s => s.id),
@@ -426,7 +450,7 @@ class Room {
     const best = (id, key, card, count) => { const s = this.statsOf(id); if (count > (s[key]?.count ?? 0)) s[key] = { clue: this.card(card).clue, round: this.round, count }; };
     for (const { id, card, count } of this.handled.values()) best(id, 'fiddle', card, count);
     if (this.lastMove) {
-      const { id, card, before } = this.lastMove, saved = this.missesIn(before) - this.missesIn(this.order);
+      const { id, card, before } = this.lastMove, saved = this.snapsIn(before) - this.snapsIn(this.order);
       best(id, saved > 0 ? 'saved' : 'famous', card, Math.abs(saved));
     }
     // Two or three people with the same clue is a treat. Any more says more about the theme.
@@ -439,7 +463,7 @@ class Room {
     }
     for (let i = 1; i < this.order.length; i++) {
       const [low, high] = [this.card(this.order[i - 1]), this.card(this.order[i])], gap = high.number - low.number;
-      if (this.flips[i] !== 'ok' || !low.clue || !high.clue || gap >= (this.closest?.gap ?? Infinity)) continue;
+      if (gap <= 0 || this.flips[i - 1] === 'miss' || this.flips[i] === 'miss' || !low.clue || !high.clue || gap >= (this.closest?.gap ?? Infinity)) continue;
       const side = c => ({ clue: c.clue, owner: c.owner, number: c.number });
       this.closest = { gap, round: this.round, theme: low.theme === high.theme ? this.themes[low.theme].title : null, low: side(low), high: side(high) };
     }
@@ -702,7 +726,7 @@ class Room {
     }
     if (phase === 'debate') v.movesLeft = this.movesLeft;
     if (phase === 'predict') v.prediction = this.predictions[id] ?? [];
-    if (phase === 'reveal' || finished) { v.flipped = this.flipped; v.flips = this.flips; }
+    if (phase === 'reveal' || finished) { v.flipped = this.flipped; v.flips = this.flips; v.lastFlip = this.lastFlip; }
     if (finished) {
       const r = this.result;
       v.result = { ...r, best: r.best.map(name), beatGroup: r.beatGroup.map(name),
@@ -728,4 +752,4 @@ class Room {
   }
 }
 
-module.exports = { Room, MODS, CLASHES, LETTERS, suits, dropVowels, clueError, accuracy, livesFor, MAX_PLAYERS, ROUND_TYPES };
+module.exports = { Room, judge, MODS, CLASHES, LETTERS, suits, dropVowels, clueError, accuracy, livesFor, MAX_PLAYERS, ROUND_TYPES };

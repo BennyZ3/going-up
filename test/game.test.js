@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { Room, MODS, CLASHES, LETTERS, suits, dropVowels, clueError, accuracy, livesFor, ROUND_TYPES } = require('../game');
+const { Room, judge, MODS, CLASHES, LETTERS, suits, dropVowels, clueError, accuracy, livesFor, ROUND_TYPES } = require('../game');
 const THEMES = require('../themes');
 
 // "crumb" is one word with no letter E
@@ -644,4 +644,54 @@ test('a tied vote goes to one run-off between the tied clues', () => {
   c.room.act(c.ids[1], { type: 'leave' }); c.room.act(c.ids[2], { type: 'leave' });
   c.room.act(c.ids[0], { type: 'countVotes' });
   assert.equal(c.room.voteClosed, true);
+});
+
+test('the clues out of place are the fewest you could take out to leave the rest in order', () => {
+  const marks = (numbers, margin = 0) => judge(numbers, margin).map(v => v[0]).join('');
+  assert.equal(marks([20, 70, 30, 40, 50, 90]), 'omoooo'); // one clue far too low is one mistake
+  assert.equal(marks([50, 60, 10, 20, 30, 90]), 'mmoooo'); // and nothing stays good above a higher floor
+  assert.equal(marks([90, 80, 70, 60, 50]), 'ommmm');
+  assert.equal(marks([10, 9, 50, 40, 60], 3), 'onomo');
+  assert.equal(marks([12, 10, 8], 3), 'onm'); // 12 and 8 are too far apart, even with 10 in between
+  // Every order of six floors, against trying every possible set of clues to take out.
+  const orders = a => (a.length < 2 ? [a] : a.flatMap((x, i) => orders(a.toSpliced(i, 1)).map(rest => [x, ...rest])));
+  for (const margin of [0, 3]) for (const order of orders([10, 12, 15, 17, 30, 32])) {
+    let fewest = 6, before = 0;
+    for (let set = 0; set < 64; set++) {
+      const rest = order.filter((_, i) => set >> i & 1);
+      if (rest.every((n, i) => rest.slice(0, i).every(low => n >= low - margin))) fewest = Math.min(fewest, 6 - rest.length);
+    }
+    // Revealed one floor at a time, the count only ever goes up by one, on a floor that is out of place itself.
+    for (let i = 1; i <= 6; i++) {
+      const verdicts = judge(order.slice(0, i), margin), count = verdicts.filter(v => v === 'miss').length;
+      assert.ok(count === before || (count === before + 1 && verdicts.at(-1) === 'miss'));
+      before = count;
+    }
+    assert.equal(before, fewest, order.join(' '));
+  }
+});
+
+test('a round never costs more than two cables, and the reveal says what happened at each floor', () => {
+  const { room, ids, clock } = quiet(8);
+  const play = numbers => {
+    const lives = room.lives, seen = [];
+    sendClues(room); room.toDebate(); room.order = room.cards.map(c => c.id);
+    numbers.forEach((n, i) => { room.cards[i].number = n; });
+    room.toReveal();
+    for (let i = 0; i < 8; i++) { room.flipNext(); const v = room.view(ids[0]); seen.push({ ...v.lastFlip, lives: v.lives, flips: v.flips }); }
+    clock.t += 10000; room.tick();
+    return { seen, lost: lives - room.lives };
+  };
+  const worst = play([90, 80, 70, 60, 50, 40, 30, 20]);
+  assert.equal(worst.lost, 2); assert.deepEqual(worst.seen.map(s => +s.snapped), [0, 1, 1, 0, 0, 0, 0, 0]);
+  assert.equal(room.result.misses, 7); assert.equal(room.result.snapped, 2);
+  assert.equal(room.closest, null, 'floors out of place are never the closest call');
+
+  room.act(ids[0], { type: 'next' });
+  const one = play([10, 70, 30, 40, 50, 60, 80, 90]);
+  assert.equal(one.lost, 1); assert.deepEqual(one.seen.map(s => +s.snapped), [0, 0, 1, 0, 0, 0, 0, 0]);
+  assert.deepEqual(one.seen[2].flips, ['ok', 'ok', 'miss']);
+  assert.deepEqual(one.seen[3], { snapped: false, blamed: [1], cleared: [2], lives: one.seen[2].lives, flips: ['ok', 'miss', 'ok', 'ok'] });
+  assert.equal(room.closest.gap, 10);
+  assert.deepEqual(room.history.map(h => [h.misses, h.snapped]), [[7, 2], [1, 1]]);
 });

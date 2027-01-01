@@ -45,16 +45,22 @@ const Effects = (() => {
 
   // The floor stays dark, its number spinning, until the elevator gets there.
   function arrive(S, index) {
-    const el = document.querySelector('.window.now'), verdict = S.flips[index], wait = calm() ? 0 : index ? RIDE : 200;
+    const el = document.querySelector('.window.now'), verdict = S.flips[index], { snapped, blamed = [], cleared = [] } = S.lastFlip ?? {}, wait = calm() ? 0 : index ? RIDE : 200;
     if (index) Sound.play('ride');
-    Sound.play(verdict === 'miss' ? 'snap' : verdict === 'near' ? 'near' : 'ding', { delay: wait / 1000, step: index });
+    Sound.play(snapped ? 'snap' : verdict === 'ok' ? 'ding' : 'near', { delay: wait / 1000, step: index });
     if (!el || !wait) return;
     const { backgroundColor, color } = getComputedStyle(el), n = el.querySelector('.n'), dark = { backgroundColor: '#26327f', color: '#fff' };
     move(el, [dark, { ...dark, offset: .8 }, { backgroundColor, color }], { duration: wait / .8, easing: 'linear' });
     move(n, [{ color: '#fff' }, { color: '#fff', offset: .8 }, { color: getComputedStyle(n).color }], { duration: wait / .8, easing: 'linear' });
     move(n, POP, { duration: 320, delay: wait });
     for (const spoiler of [el.querySelector('.miss, .near'), el.querySelector('.face svg'), $('status')]) move(spoiler, [{ opacity: 0 }, { opacity: 1 }], { duration: 120, delay: wait });
-    if (verdict === 'miss') { move(document.querySelector('.tower'), SHAKE, { duration: 420, delay: wait }); }
+    if (snapped) move(document.querySelector('.tower'), SHAKE, { duration: 420, delay: wait });
+    // Earlier floors that turn out to be wrong, or right after all, only change once the elevator has arrived.
+    const floors = all('.building .window').reverse();
+    for (const i of [...blamed, ...cleared]) {
+      move(floors[i], POP, { duration: 420, delay: wait });
+      move(floors[i].querySelector('.miss, .near'), [{ opacity: 0 }, { opacity: 1 }], { duration: 120, delay: wait });
+    }
     const final = n.textContent, from = index ? S.cards[index - 1].number : S.range.min, to = S.cards[index].number, start = Date.now();
     const spin = setInterval(() => {
       const t = Math.min(1, (Date.now() - start) / wait);
